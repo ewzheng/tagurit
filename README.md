@@ -80,9 +80,9 @@ before a long session.
 **2. Start the scout side**
 
 ```sh
-uv run python -m tagurit.mission.server --cloudlet-host CLOUDLET_HOST
+uv run python -m tagurit.mission.server --cloudlet-host cloudlet029.elijah.cs.cmu.edu
 # on the Jetson
-HF_HUB_OFFLINE=1 .venv/bin/python -m tagurit.mission.server --cloudlet-host CLOUDLET_HOST
+HF_HUB_OFFLINE=1 .venv/bin/python -m tagurit.mission.server --cloudlet-host cloudlet029.elijah.cs.cmu.edu
 ```
 
 Wait for the line `Ready`: the taggers are loaded first, which can take a
@@ -91,7 +91,8 @@ minute or two. To rehearse on one machine, start both there and pass
 
 **3. Open the page**
 
-Browse to `http://SCOUT_HOST:8080/` from any machine that can reach the scout.
+Browse to `http://192.168.55.1:8080/` from the laptop on the Jetson's USB-C cable, or
+to port 8080 of the scout's address from any other machine that can reach it.
 The page talks to the scout directly, not through the emulated link.
 
 **4. Fly a mission**
@@ -117,6 +118,51 @@ The page talks to the scout directly, not through the emulated link.
 Each run is saved in `data/runs/RUN_ID/` on the scout: `debrief.json`, the
 per-frame table `frames.csv`, the link's history `link.csv` and the client's
 event log `events.csv`.
+
+**Our setup, start to finish**
+
+The scout is the Jetson, reached from the laptop over USB-C at `192.168.55.1`.
+The cloudlet side runs on `cloudlet029.elijah.cs.cmu.edu` and is normally left
+running, so steps 1 to 3 are all a demo needs.
+
+1. Log in to the Jetson, with USB-C plugged in and ethernet too if there is one:
+
+   ```sh
+   ssh jetson@192.168.55.1
+   ```
+
+2. Start the server on the Jetson and wait for the line `Ready`. Keep this
+   terminal open: the server stops when its SSH session closes.
+
+   ```sh
+   cd ~/tagurit && HF_HUB_OFFLINE=1 .venv/bin/python -m tagurit.mission.server --cloudlet-host cloudlet029.elijah.cs.cmu.edu
+   ```
+
+   Without ethernet the Jetson has no network of its own. Route the cloudlet
+   through the laptop instead, which must be on the campus network. On the
+   laptop:
+
+   ```sh
+   ssh -f -N -R 9199:cloudlet029.elijah.cs.cmu.edu:9199 -R 9198:cloudlet029.elijah.cs.cmu.edu:9198 jetson@192.168.55.1
+   ```
+
+   then start the server on the Jetson with `--cloudlet-host 127.0.0.1`.
+
+3. Open `http://192.168.55.1:8080/` on the laptop.
+
+Checks and recovery:
+
+```sh
+# Is the cloudlet up? From the laptop, or from the Jetson to test its ethernet.
+nc -z cloudlet029.elijah.cs.cmu.edu 9199 && echo ok
+
+# Restart the cloudlet side, only if that check fails. From the Jetson, with a network.
+ssh 15821cloud 'cd ~/tagurit-demo && PYTHONPATH=src nohup ~/tagurit/.venv/bin/python -m tagurit.mission.cloudlet > cloudlet.log 2>&1 < /dev/null &'
+```
+
+Stop the server with Ctrl+C in its terminal. Of the rate buttons, 1 Mbps is the
+one to show: at 500 kbps with the Jetson's hardware frames the scout
+disconnects once, about half a minute after the cap, before it settles.
 
 **Without a scout**
 
