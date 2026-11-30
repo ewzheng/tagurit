@@ -80,7 +80,8 @@
  *              history: [{ id, phrases, requested_s, delivered_s, attempts }] },  oldest first
  *     frame: null | { id, t_s, priority, detection, tile: [x, y, w, h], truth: [label] },
  *                                    the latest tagged frame; tile is in fractions of the frame
- *     queues: { live, bank, inflight, window, bank_cap },
+ *     queues: { live, bank, inflight, window, bank_cap,
+ *               bank_flagged },      banked frames at or above the threshold, sent first
  *     transmission: { status, attempt, unacknowledged, waiting_s, resending, resent },
  *                                    what the scout's sender is doing. status: "idle" |
  *                                    "connecting" | "sending" | "waiting" (a receipt is
@@ -89,7 +90,10 @@
  *                                    `attempt` is under way) | "resending" (`resending`
  *                                    frames just went out again); resent totals the frames
  *                                    sent more than once
- *     live_head: [{ id, t_s, priority, detection, truth: [label] }],   the live queue's next
+ *     live_head: [{ id, t_s, priority, detection, truth: [label],
+ *                   in_flight, sending }],   frames the queue handed to the link come first:
+ *                                    in_flight until their receipt arrives, and sending
+ *                                    while the connection carrying them is up. Then its next
  *                                    frames to send: detections first, one per encounter as
  *                                    in the bank, then the rest in capture order, <= 6
  *     bank_head: [{ same }],          the bank's next frames in its send order, <= 6
@@ -787,6 +791,16 @@
     return chosen.e.waiting.reduce((a, b) => (b.p > a.p ? b : a)).i;
   }
 
+  // A queue's strip: the frames it handed to the link, then those waiting.
+  Sim.prototype.head = function (queue, waiting) {
+    const sending = this.belief.state !== "DISCONNECTED";
+    const picked = this.inflight
+      .filter((entry) => entry.from === queue)
+      .map((entry) => ({ ...lean(entry.frame), in_flight: true, sending }));
+    const rest = waiting.map((frame) => ({ ...lean(frame), in_flight: false, sending: false }));
+    return [...picked, ...rest].slice(0, 6);
+  };
+
   Sim.prototype.bankHead = function (count) {
     const bank = this.bank.slice();
     const gone = this.gone.slice();
@@ -1021,10 +1035,11 @@
         inflight: this.inflight.length,
         window: this.window,
         bank_cap: this.config.bank_cap || null,
+        bank_flagged: this.bank.filter((f) => f.detection).length,
       },
       transmission: this.transmission(),
-      live_head: this.liveOrder(6).map(lean),
-      bank_head: this.bankHead(6).map(lean),
+      live_head: this.head("live", this.liveOrder(6)),
+      bank_head: this.head("bank", this.bankHead(6)),
       delivered: this.delivered
         .slice(-8)
         .reverse()

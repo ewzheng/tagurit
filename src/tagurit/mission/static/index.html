@@ -105,7 +105,10 @@
             <div class="queues">
               <div class="queue">
                 <div class="queue-count"><b id="q-live">0</b><label>live queue</label></div>
-                <div class="strip" id="live-strip"></div>
+                <div class="queue-body">
+                  <label class="hint" id="q-live-hint"></label>
+                  <div class="strip" id="live-strip"></div>
+                </div>
                 <span class="more" id="live-more">…</span>
               </div>
               <div class="queue">
@@ -113,7 +116,10 @@
                   <b id="q-bank">0</b><label id="q-bank-label">bank</label>
                   <span class="evicted" id="q-evicted"></span>
                 </div>
-                <div class="strip" id="bank-strip"></div>
+                <div class="queue-body">
+                  <label class="hint" id="q-bank-hint"></label>
+                  <div class="strip" id="bank-strip"></div>
+                </div>
                 <span class="more" id="bank-more">…</span>
               </div>
             </div>
@@ -153,6 +159,11 @@
             </header>
             <div class="screen" id="cloud-screen">
               <img id="cloud-img" alt="" />
+              <span class="stamp" id="cloud-stamp" hidden></span>
+              <figure class="inset" id="cloud-inset">
+                <img id="cloud-inset-img" alt="" />
+                <figcaption>from bank<b id="cloud-inset-stamp"></b></figcaption>
+              </figure>
               <div class="waiting" id="cloud-waiting">nothing yet</div>
               <div class="stale" id="cloud-stale">
                 <b id="cloud-stale-time"></b><span>since last frame</span>
@@ -162,7 +173,7 @@
               <span class="arrived" id="cloud-arrived"></span>
             </div>
             <div class="arrivals">
-              <label>latest arrivals</label>
+              <label>latest arrivals <span class="key">captured at · delay</span></label>
               <div class="strip" id="cloud-strip"></div>
             </div>
             <div class="ask">

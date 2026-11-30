@@ -19,6 +19,9 @@
   let opened = null; // run id of an earlier run the user reopened
   let loadingDebrief = null;
   let sheetShown = 0;
+  // The cloudlet's newest frame of each kind. The state lists only the last few arrivals,
+  // so the last live or banked one is remembered after it has scrolled out of that list.
+  let cloudLast = { run: null, live: null, bank: null };
 
   // A script error must be seen on the day, not found in a console nobody has open.
   window.addEventListener("error", (event) => toast(`Page error: ${event.message}`));
@@ -443,7 +446,10 @@
    * A strip keeps its six slots and changes them in place, so a thumbnail that is still
    * loading never blanks the row.
    */
-  function strip(container, run, frames, marked, caption) {
+  // A frame on its way over the link. The tag goes when its connection is lost.
+  const sendingTag = (frame) => (frame.sending ? "sending" : "");
+
+  function strip(container, run, frames, marked, caption, tag) {
     if (container.children.length !== 6) {
       container.textContent = "";
       for (let i = 0; i < 6; i++) {
@@ -462,6 +468,7 @@
       const [image, text] = figure.children;
       figure.classList.toggle("empty", !frame);
       figure.classList.toggle("det", !!frame && marked(frame));
+      figure.dataset.tag = (frame && tag && tag(frame)) || "";
       const id = frame ? `${run}/${frame.id}` : "";
       if (figure.dataset.id !== id) {
         figure.dataset.id = id;
@@ -576,15 +583,39 @@
     text($("scout-state-for"), `for ${clock(s.elapsed_s - s.scout.since_s)}`);
     const liveHead = s.live_head || [];
     text($("q-live"), s.queues.live);
+    // What each queue is for, since the bank holds every frame and not only flagged ones.
+    text(
+      $("q-live-hint"),
+      s.scout.state !== "DISCONNECTED"
+        ? "next to send · flagged first"
+        : s.queues.live
+          ? "tagged before the outage was noticed · moving to the bank"
+          : liveHead.some((f) => f.in_flight)
+            ? "on their way when the link dropped · sent again first"
+            : "during an outage new frames go straight to the bank"
+    );
+    const flagged = s.queues.bank_flagged || 0;
+    const keeps = s.queues.bank_cap ? `keeps the best ${s.queues.bank_cap}` : "keeps every frame";
+    text(
+      $("q-bank-hint"),
+      !s.queues.bank
+        ? `${keeps} during an outage`
+        : flagged
+          ? `${keeps} · ${flagged} flagged ${flagged === 1 ? "goes" : "go"} first`
+          : `${keeps} · none flagged yet`
+    );
     strip(
       $("live-strip"),
       run,
       liveHead,
       (f) => f.detection,
-      (f) => [clock(f.t_s), f.priority.toFixed(2), false]
+      (f) => [clock(f.t_s), f.priority.toFixed(2), false],
+      sendingTag
     );
-    $("live-more").classList.toggle("on", s.queues.live > Math.min(6, liveHead.length));
-    $("bank-more").classList.toggle("on", s.queues.bank > Math.min(6, s.bank_head.length));
+    // The counts are of frames waiting; a frame handed to the link heads its strip besides.
+    const waitingShown = (head) => head.filter((f) => !f.in_flight).length;
+    $("live-more").classList.toggle("on", s.queues.live > waitingShown(liveHead));
+    $("bank-more").classList.toggle("on", s.queues.bank > waitingShown(s.bank_head));
     text($("q-bank"), s.queues.bank);
     text($("q-bank-label"), s.queues.bank_cap ? `bank of ${s.queues.bank_cap}` : "bank");
     const evicted = s.traffic.frames_evicted || 0;
@@ -594,7 +625,8 @@
       run,
       s.bank_head,
       (f) => f.detection,
-      (f) => [clock(f.t_s), f.priority.toFixed(2), false]
+      (f) => [clock(f.t_s), f.priority.toFixed(2), false],
+      sendingTag
     );
 
     // ---- link: the radio, as it really is
@@ -651,21 +683,40 @@
     }
 
     // ---- cloudlet: what the operator has
+    // The main screen follows the live stream. Frames sent from the bank arrive out of
+    // capture order, so they play in the corner instead of cutting into it.
     const newest = s.delivered[0];
+    if (cloudLast.run !== run) cloudLast = { run, live: null, bank: null };
+    cloudLast.live = s.delivered.find((d) => d.from !== "bank") || cloudLast.live;
+    cloudLast.bank = s.delivered.find((d) => d.from === "bank") || cloudLast.bank;
+    const live = cloudLast.live;
+    const banked = cloudLast.bank;
     const cloudImage = $("cloud-img");
+    const show = (image, frame) => {
+      const id = frame ? `${run}/${frame.id}` : "";
+      if (image.dataset.id === id) return;
+      image.dataset.id = id;
+      if (frame) image.src = T.frameUrl(run, frame.id);
+      else image.removeAttribute("src");
+    };
     $("cloud-waiting").style.display = newest ? "none" : "flex";
-    $("cloud-screen").classList.toggle("det", !!newest && newest.priority >= s.threshold);
+    $("cloud-screen").classList.toggle("det", !!live && live.priority >= s.threshold);
+    show(cloudImage, live);
+    $("cloud-stamp").hidden = !live;
+    if (live) text($("cloud-stamp"), `live · captured ${clock(live.t_s)}`);
+    const inset = $("cloud-inset");
+    const fresh = !!banked && (s.scout.state === "REINTEGRATING" || s.elapsed_s - banked.delivered_s < 10);
+    inset.classList.toggle("on", fresh && s.phase !== "ended");
+    inset.classList.toggle("det", !!banked && banked.priority >= s.threshold);
+    show($("cloud-inset-img"), banked);
+    if (banked) text($("cloud-inset-stamp"), `captured ${clock(banked.t_s)}`);
     if (newest) {
-      if (cloudImage.dataset.id !== `${run}/${newest.id}`) {
-        cloudImage.dataset.id = `${run}/${newest.id}`;
-        cloudImage.src = T.frameUrl(run, newest.id);
-      }
       const silence = s.elapsed_s - newest.delivered_s;
       $("cloud-stale").style.display = silence >= 4 && s.phase !== "ended" ? "flex" : "none";
       text($("cloud-stale-time"), clock(silence));
       $("cloud-arrived").innerHTML = "";
       $("cloud-arrived").append(
-        "captured ",
+        newest.from === "bank" ? "from bank · captured " : "captured ",
         element("b", null, clock(newest.t_s)),
         " · ",
         element("b", null, `+${clock(newest.delivered_s - newest.t_s)}`)
@@ -673,8 +724,6 @@
       const behind = frame ? Math.max(0, frame.t_s - Math.max(...s.delivered.map((d) => d.t_s))) : 0;
       text($("cloud-clock"), behind >= 2 ? `${clock(behind)} behind` : "");
     } else {
-      cloudImage.removeAttribute("src");
-      cloudImage.dataset.id = "";
       $("cloud-stale").style.display = "none";
       $("cloud-arrived").textContent = "";
       text($("cloud-clock"), "");
@@ -684,7 +733,8 @@
       run,
       s.delivered.slice(0, 6),
       (d) => d.priority >= s.threshold,
-      (d) => [clock(d.t_s), `+${clock(d.delivered_s - d.t_s)}`, d.delivered_s - d.t_s >= 5]
+      (d) => [clock(d.t_s), `+${clock(d.delivered_s - d.t_s)}`, d.delivered_s - d.t_s >= 5],
+      (d) => (d.from === "bank" ? "bank" : "")
     );
     const status = $("query-status");
     const last = s.query.history[s.query.history.length - 1];

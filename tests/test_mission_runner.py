@@ -179,16 +179,29 @@ def test_the_live_queue_head_follows_the_clients_events(tmp_path: Path) -> None:
         ]
         for event, detail in events:
             runner._report(flight, event, detail, scheduler)
-        return runner.state()
+        before = runner.state()
+        run.frames[9].priority = 0.9  # as a query change would rescore it
+        rescored = runner.state()
+        runner._report(flight, "LINK", "Connection unavailable: timed out", scheduler)
+        return before, rescored, runner.state()
 
-    state = asyncio.run(scenario())
+    state, rescored, lost = asyncio.run(scenario())
     # Frame 1 was delivered, 2 moved to the bank and 3 is in flight, which leaves 4 to 8 by the
     # events. The scheduler has already picked frame 4 for sending, and it is the scheduler
     # that says what comes next: here a detection, frame 7, ahead of the older frames.
-    assert [item["id"] for item in state["live_head"]] == [7, 5, 6, 8]
+    # Frame 3, picked from the live queue and awaiting its receipt, stays at the head.
+    assert [item["id"] for item in state["live_head"]] == [3, 7, 5, 6, 8]
+    assert [item["sending"] for item in state["live_head"]] == [True, False, False, False, False]
+    assert [item["in_flight"] for item in state["live_head"]][:2] == [True, False]
+    # Once its connection is lost it is held to be sent again, and is no longer being sent.
+    assert (lost["live_head"][0]["id"], lost["live_head"][0]["sending"]) == (3, False)
+    assert lost["live_head"][0]["in_flight"] is True
     assert set(state["live_head"][0]) == set(state["bank_head"][0])
     assert [item["id"] for item in state["bank_head"]] == [9, 2]
     assert state["queues"]["live"] == 4 and state["delivered"][0]["id"] == 1
+    # Frames 2 and 9 are in the bank, both below the threshold of 0.8 until 9 is rescored.
+    assert state["queues"]["bank_flagged"] == 0
+    assert rescored["queues"]["bank_flagged"] == 1
     assert run.frames[3].bytes == 710 and run.frames[1].sent_from == "live"
 
 

@@ -30,6 +30,7 @@ import dataclasses
 import datetime
 import functools
 import json
+import math
 import re
 import threading
 import time
@@ -821,11 +822,10 @@ class MissionRunner:
 
         Return: at most ``LIVE_HEAD`` frames, the next to send first
         """
-        frames = flight.run.frames
         if flight.scheduler is None:
             return []
         waiting = flight.scheduler.live_order(LIVE_HEAD)
-        return [_lean(frames[number]) for number in waiting if number in frames]
+        return _head(flight, "live", waiting)[:LIVE_HEAD]
 
     def _transmission(self, flight: Flight, now: float) -> dict[str, Any]:
         """
@@ -902,7 +902,14 @@ class MissionRunner:
                 "scout": {"state": "STARTING", "since_s": 0},
                 "query": {"active": [], "classes": [], "pending": None, "history": []},
                 "frame": None,
-                "queues": {"live": 0, "bank": 0, "inflight": 0, "window": 0, "bank_cap": None},
+                "queues": {
+                    "live": 0,
+                    "bank": 0,
+                    "inflight": 0,
+                    "window": 0,
+                    "bank_cap": None,
+                    "bank_flagged": 0,
+                },
                 "transmission": {
                     "status": "idle",
                     "attempt": 0,
@@ -972,9 +979,17 @@ class MissionRunner:
                 "history": [q.message() for q in run.queries if q.delivered_s is not None],
             },
             "frame": None if latest is None else {**_lean(latest), "tile": list(latest.tile)},
-            "queues": {**self._queues(flight), "bank_cap": run.bank_cap},
+            "queues": {
+                **self._queues(flight),
+                "bank_cap": run.bank_cap,
+                # Banked frames the bank's order sends first: it keeps every frame.
+                "bank_flagged": sum(
+                    lane == "bank" and number in frames and frames[number].priority >= run.threshold
+                    for number, lane in flight.lanes.items()
+                ),
+            },
             "transmission": self._transmission(flight, now),
-            "bank_head": [_lean(frames[number]) for number in head if number in frames],
+            "bank_head": _head(flight, "bank", head)[:BANK_HEAD],
             "live_head": [] if ended else self._live_head(flight),
             "delivered": [
                 {
@@ -1016,6 +1031,41 @@ def hardware_available() -> bool:
         return False
     selected.close()
     return selected.backend == "hardware"
+
+
+def _head(flight: Flight, queue: str, waiting: Sequence[int]) -> list[dict[str, Any]]:
+    """
+    The frames a queue's strip shows: those it has handed to the link, then those waiting.
+
+    A frame the scout picked from the queue stays at its head until its
+    receipt arrives. ``in_flight`` marks those, and ``sending`` the ones
+    awaiting a receipt on a connection that is up; after a connection is
+    lost they are held to be sent again, and ``sending`` is False.
+
+    Parameters:
+        - flight (Flight): the run
+        - queue (str): "live" or "bank"
+        - waiting (Sequence[int]): IDs of the queue's waiting frames, next to send first
+
+    Return: the frames, as the page takes them
+    """
+    frames = flight.run.frames
+    picked = [
+        number
+        for number, lane in flight.lanes.items()
+        if lane == "inflight" and number in frames and frames[number].sent_from == queue
+    ]
+    picked.sort(key=lambda number: (flight.sent_at.get(number, math.inf), number))
+    held = [
+        {**_lean(frames[number]), "in_flight": True, "sending": number in flight.sent_at}
+        for number in picked
+    ]
+    rest = [
+        {**_lean(frames[number]), "in_flight": False, "sending": False}
+        for number in waiting
+        if number in frames
+    ]
+    return [*held, *rest]
 
 
 def _lean(frame: FrameRecord) -> dict[str, Any]:
