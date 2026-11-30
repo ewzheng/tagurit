@@ -28,7 +28,7 @@ Downstream decides whether to keep it, when to send it, and how.
 | `orchestrator.py` | Edge pipeline: stamps captured image bytes, tags the newest one off the event loop into an `ImageFrame` whenever the tagger is free, dropping images that go stale while it is busy, and runs the client on the tagged frames |
 | `model/` | Tile-scoring models behind `scorer.TileScorer`, and `scorer.WindowedTileScorer` for scorers that remember recent frames: anomalib PatchCore, query-only CLIP with window novelty through `transformers`, the novelty window and its scale, shared tile preprocessing, tiling, device choice; owned by Elias |
 | `tagging/` | Frame priority from the most unusual tile, frames fed in capture order to windowed scorers, a non-saturating score mapping, saved bundles, and the time-aware send order for banked frames (`order`); owned by Elias |
-| `client/frame_scheduler.py` | State transitions, live FIFO queue, priority bank with an optional caller-supplied send order, arbitration and in-flight frame ownership |
+| `client/frame_scheduler.py` | State transitions, live queue (capture order, detections first), priority bank with an optional caller-supplied send order, arbitration and in-flight frame ownership |
 | `client/adaptive_window.py` | Optional client-window probing from recent receipt delay and throughput |
 | `client/scheduler_datatypes.py` | Operating states, internal priority bank entries and the bank order's signature |
 | `client/rolling_metrics.py` | Recent validated receipt delay and acknowledged frame rate |
@@ -41,6 +41,7 @@ Downstream decides whether to keep it, when to send it, and how.
 | `shared/telemetry.py` | Optional CSV event recording for timing experiments |
 | `sim/flow_metrics.py` | Per-frame and aggregate baseline timing summaries |
 | `shared/image_codec.py` | Software H.264/H.265 encoding and decoding of independent frames |
+| `mission/` | Mission control for the live demo, outside the system it shows: `link` (TCP relay that emulates the radio), `profiles` (when the link is up, down or capped), `query` (query changes from cloudlet to scout over the link), `catalogue` (missions on disk), `runner` (flies one mission through `orchestrator.run` and watches it), `debrief` (the run's record and results), `baseline` (the same run replayed in capture order), `vitals` (the scout's power, memory and GPU load from `tegrastats`), `server` (aiohttp, serves `static/`), `cloudlet` (launcher for the laptop side) and `sweep` (a standalone flow-control measurement under uplink caps, written to `data/sweeps/`) |
 | `sim/` | Manifest image feeder, scheduled connectivity, console demo, dataset trace loaders (box-annotated and frame-labelled), synthetic sparse crops, normal-tile sampling and ranking metrics |
 
 `sim/run_client.py` starts the queueing demo by supplying pre-scored sample
@@ -140,9 +141,19 @@ empty crops.
 
 | State | Incoming frames | Transmission |
 |---|---|---|
-| Connected | Enter the live FIFO queue | Send live frames in arrival order |
+| Connected | Enter the live queue | Send live frames in arrival order, detections first |
 | Disconnected | Enter the priority bank | Select no new frames for transmission |
-| Reintegrating | Enter the live FIFO queue | Share turns between live traffic and the priority bank |
+| Reintegrating | Enter the live queue | Share turns between live traffic and the priority bank |
+
+The live queue is sent in arrival order. Given a detection threshold
+(`detection_threshold` through `orchestrator.run`, which mission control sets
+from the bundle), a waiting live frame at or above it goes before the live
+frames below it, which keep arrival order. Among the waiting live detections
+the supplied bank order chooses, as it does in the bank: one frame per
+encounter before any repeat, newest encounter first, counting frames already
+sent. Without a bank order the oldest detection goes. On a link that keeps up
+the queue holds a frame or two and this changes nothing; on a slow link that
+stays connected it is what gets a sighting out ahead of the backlog.
 
 The priority bank selects the highest score first, with arrival order
 breaking ties. When the orchestrator's caller supplies a bank order, the
@@ -154,6 +165,14 @@ encounter before any repeat, newest encounter first, and a detection that
 already went out live counts towards its encounter. The scheduler never
 imports `tagging/`; the order is passed in. The default reintegration ratio is two live turns per
 stored turn. Stored traffic can use a live turn when the live queue is empty.
+
+The bank can be given a capacity in frames (`client.config.BANK_CAPACITY`, or
+`bank_capacity` through `orchestrator.run`; none by default). A frame
+entering a full bank, on arrival or moved over from the live queue, evicts
+the lowest priority held only when its own is higher; otherwise the entering
+frame is the one not kept. Evicted frames are gone for good and are reported
+as `EVICT` events. The capacity never applies to the live queue or to frames
+in flight.
 
 The transport reports communication availability to the scheduler:
 
@@ -208,6 +227,80 @@ Queues and accepted-image records are memory-only. Delivery recovery assumes
 both applications remain running, sufficient memory remains available, and
 communication eventually allows the retained work to be delivered.
 
+## Mission control
+
+`mission/` is the live demo's control room. It drives the real system and
+changes none of it: nothing outside `mission/` imports it, and the client,
+cloudlet and orchestrator run exactly as they do without it.
+
+Two processes. On the laptop, `python -m tagurit.mission.cloudlet` starts the
+unchanged image receiver and a query service. Gabriel's server accepts local
+connections only, so the receiver listens on a loopback port and a plain
+forwarder on the public port carries the scout's connections to it. On the scout,
+`python -m tagurit.mission.server` listens on the port the client already
+sends to (`client.config.GABRIEL_ENDPOINT`) and relays to the cloudlet, so the
+client needs no setting; it also flies the missions and serves the page. The
+page and its control traffic do not cross the emulated link: they are
+instrumentation, and the page says which of its panels a real operator would
+not have.
+
+The link (`mission/link.py`) is a TCP relay. Down is a blackhole: nothing is
+forwarded and nothing refused, so the client learns of an outage only from its
+own receipt timeout. Bytes already accepted wait and cross when the link
+returns; a connection attempted during an outage is held, and dropped
+unanswered if the caller gives up. A rate cap paces each direction as a serial
+line. A profile (`mission/profiles.py`) says what the link is at each mission
+second: steady, random (exponential spells, some of them caps), Weibull
+(heavy-tailed outages), malicious (cut when a detection is tagged, short
+windows given back), low bandwidth (a constant cap), or manual. Seeded
+profiles repeat for a seed.
+
+A query change crosses the link for real (`mission/query.py`). The cloudlet's
+query service sends the new phrases to the scout and resends every 2 s until
+the scout acknowledges, counting attempts; the scout's end hands each new
+query to `orchestrator.run` as its `missions`. The operator's request reaches
+the service directly, since the operator sits at the cloudlet.
+
+A mission is a folder under `data/missions/<id>/`: frames, `frames.csv`,
+`boxes.csv`, an optional `preview.mp4`, and a `mission.json` naming the tagger
+bundle it is flown with. Most of a flight shows nothing, so `mission.json` may
+also list `clips`, each a name with a start and an end on the video's clock;
+every clip is a mission of its own (`<id>-<start>-<end>`), listed before the
+full flight, with its own frames, mission time from 0 and sightings cut at its
+edges, and a run of it is logged and debriefed over the clip alone. The runner (`mission/runner.py`) loads each bundle
+once, replays the frames on the camera's schedule into `orchestrator.run` with
+the encounter bank order, and watches through public interfaces only: a
+wrapper around the tagger, the client's report text and the scheduler's
+counts. Which queue each frame is in comes from that report text, which is
+how the page shows the head of the live queue beside the bank's. Each run names its H.264 encoder, hardware or software; the
+server probes for the hardware one once at start, as the client does, and
+refuses a run that asks for it where it is missing. The run records the
+choice and what the client reported it selected. A run can be stopped or
+reset at any time. A run ends when the mission's last frame has been
+captured: nothing is drained afterwards, and frames still on the scout are
+counted as left there, with the targets that were only in them. Each run writes `data/runs/<run>/`: the client's event CSV, the link
+history, a per-frame table and the debrief.
+
+The debrief (`mission/debrief.py`) counts success per target, by one rule: a
+frame is positive only if it holds a class the scout was looking for when
+that frame was tagged. A sighting (a label on consecutive frames) is relevant
+when one of its frames is positive, found when a positive frame was a
+detection, delivered when one reached the cloudlet. A query maps to a class
+by dropping a leading article and matching the class name exactly; frames
+tagged under any other wording have no ground truth and are left out of the
+precision, recall, F1 and accuracy counts.
+
+The debrief also separates what the scout did from what the link did to it.
+`mission/baseline.py` replays the run first in, first out: every receipt of
+the run is a slot spent on the oldest frame held, so the baseline sees the
+same link and differs only in order (with a bank cap its queue holds that
+many frames and drops arrivals while full). Each target's delay is also given
+without the link's downtime inside it, and each outage with how long the
+scout took to notice it and to resume. Per run the debrief records tagging
+time per frame, the most image data the scout held at once, the bytes spent
+on frames that never arrived and, on a Jetson, power, memory and GPU load
+sampled by one `tegrastats` process kept for the server's lifetime.
+
 ## Stack
 
 - Edge target: NVIDIA Jetson Orin NX 8GB; currently a laptop
@@ -216,6 +309,8 @@ communication eventually allows the retained work to be delivered.
   window novelty through Hugging Face `transformers` (optional `model` extra).
   New models load through `transformers` rather than model-specific packages
 - Middleware: Gabriel client and server using WebSockets over TCP
+- Mission control: aiohttp, in the optional `demo` extra; a static page with no
+  build step and no external assets
 - Python: 3.10+, with dependencies managed by uv. The Jetson runs 3.10,
   the only Python with CUDA PyTorch on JetPack 6
 
@@ -288,8 +383,8 @@ are initial heuristics rather than a physical bandwidth estimate.
   lighting or camera altitude raises every score until the bank is refitted
 - CLIP's novelty is neutral for a flight's first 200 tiles, until its scale
   has a sample, so those frames are ranked by the query alone
-- A mission change reaches the scout only through the demo's `--retarget`
-  flag; the cloudlet cannot send one yet. The priority scale and detection
+- A mission change reaches the scout through `run_pipeline`'s `--retarget` flag or
+  through mission control's own query channel; the Gabriel receiver itself cannot send one. The priority scale and detection
   threshold are kept across a query change, which relies on the query term
   being rescaled against the bundle's calibration tiles and is untested
 - Acknowledged frames give up their kept embeddings, so after a query
@@ -320,6 +415,33 @@ are initial heuristics rather than a physical bandwidth estimate.
   the streets in a city, so scenery alone partly separates them from target
   crops; per-class streams (`make_sparse.py --classes`) let empty crops keep
   other objects
+- Mission control's link acts on the byte stream, not on packets: there is no
+  loss or reordering, only stalls, and a rate cap is applied per relayed port
+- The client notices a blackhole only when a receipt is 10 s late, so an outage
+  shorter than that is a stall it never reports: on the random profile three of
+  nine outages (3 to 6 s) left the scout CONNECTED throughout
+- Mission frames are about 290 kB each on the wire with software H.264, so two
+  frames a second need about 4.7 Mbps. Under a lower cap the scout stays
+  CONNECTED and falls behind: nothing is banked, the live queue grows without
+  limit (the bank's capacity does not apply to it), detections in it are sent
+  first and the rest follow in capture order. At 1 Mbps it delivered 0.4
+  frames a second
+- Below about 500 kbps with the fixed window of 2, a frame takes over 10 s, its
+  receipt times out and it is sent again from the start: at 300 kbps 7 of 12
+  frames arrived in 140 s with 12 resends, where 500 kbps delivered all 12 in
+  54 s. The low-bandwidth profile is therefore capped at 1 Mbps
+- A frame's receipt deadline counts from the last receipt for a frame ahead of
+  it on the connection, so a capped link that keeps returning receipts is not
+  taken for a lost one whatever the window. A single frame must still cross in
+  10 s, which needs about 340 kbps for a 417 kB hardware frame; below that
+  every frame times out and is sent again
+- A frame the video encoder cannot encode ends the run as failed with the
+  encoder's message; there is no fallback to the other encoder mid-run
+- The malicious profile reacts to a tagged detection within a quarter second,
+  which is usually after that frame has already been sent
+- A run's "cost of sending every frame" is an estimate from the frames that
+  were sent, since unsent frames are never encoded
+- Mission control has run on a laptop only, with both sides on one machine
 - The Jetson's JetPack 6 has CUDA PyTorch only for Python 3.10, so the
   Jetson and the laptop run different torch releases. The Jetson AI Lab's
   Python 3.12 build needs glibc 2.38 (Ubuntu 22.04 has 2.35), and PyPI's

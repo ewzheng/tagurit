@@ -46,6 +46,8 @@ Fallback tiers, in order. Finish one before starting the next.
   - `shared/` — wire message types, encoding, decoding and hashes
   - `sim/` — sample image input, scheduled connectivity and demo entry point
   - `orchestrator.py` — edge pipeline: tags captured images and runs the client
+  - `mission/` — the live demo's mission control, kept apart from the system: emulated
+    link and its profiles, query channel, mission runner, debrief, web server and page
 - `tests/` — pytest checks for package imports, client, cloudlet and simulation
 - `docs/specs/` — design docs, named `YYYY-MM-DD-<topic>-design.md`
 - `docs/plans/` — implementation plans
@@ -62,6 +64,8 @@ Fallback tiers, in order. Finish one before starting the next.
   a plain `make sync` afterwards removes it again
 - `make sync-jetson` — on the Jetson: Python 3.10 with the model extra and
   JetPack 6 CUDA torch
+- `uv sync --extra model --extra demo` — also install the `demo` extra (aiohttp), which
+  only `mission/server.py` needs
 - `make test` — `uv run pytest`
 - `make lint` — check lint rules and formatting
 - `make fmt` — `uv run ruff format .`
@@ -82,6 +86,16 @@ Fallback tiers, in order. Finish one before starting the next.
 - `uv run python3 -m tagurit.sim.run_pipeline data/models/sparse-seadronessee --empty-stride 5`
   — end-to-end demo: replay held-out frames through tagging and the real client, with a
   live dashboard window (`--video out.mp4` records it, `--no-view` for headless runs)
+
+- `uv run python -m tagurit.mission.cloudlet` — the live demo's laptop side: the image
+  receiver on port 9199 (forwarded to the receiver's own loopback port, since Gabriel's
+  server accepts local connections only) and the query service on 9198
+- `uv run python -m tagurit.mission.server --cloudlet-host HOST` — the live demo's scout
+  side: relays the client's traffic to the cloudlet under an emulated link, flies missions
+  from `data/missions`, and serves mission control on `http://<scout>:8080/`
+- `uv run python -m tagurit.mission.sweep` — measure the flow-control comparison (adaptive
+  tokens against a fixed window of 4 under uplink caps) into `data/sweeps/flow_control.json`;
+  it needs the cloudlet side running and is no part of mission control's page
 
 The demo requires `data/demo/manifest.csv` and its referenced images.
 These files are local and are not included in a fresh clone.
@@ -105,6 +119,8 @@ These files are local and are not included in a fresh clone.
 - `client/` and `orchestrator.py` must not import `sim/`. Demos in `sim/` supply
   frames or images through the same interfaces real input will use.
 - Use public interfaces instead of importing another component's private internals.
+- `mission/` may import the rest of the package; nothing outside it imports `mission/`
+  or changes for it. Its web dependency stays in the optional `demo` extra.
 - Keep heavy imports such as torch and ultralytics out of package `__init__.py`
   files so `import tagurit` stays cheap and tests stay fast.
 - Unit tests run offline with temporary or generated inputs: no network,

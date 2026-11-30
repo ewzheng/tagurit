@@ -25,6 +25,7 @@ On the Jetson (JetPack 6), `make sync-jetson` installs Python 3.10 with the
   - `model/` and `tagging/` — perception and priority scoring
   - `sim/` — sample image input and simulation helpers
   - `orchestrator.py` — reserved for top-level integration
+  - `mission/` — mission control for the live demo, see below
 - `data/` — local demo images and manifest, gitignored
 - `tests/` — pytest
 - `docs/` — design specs and implementation plans
@@ -42,6 +43,104 @@ scheduler and the encoded wire payload until a matching receipt arrives.
 decodes H.264 before acknowledging it. The hardware backend keeps a GStreamer
 pipeline alive across images of the same dimensions and rebuilds it when the
 dimensions change. It uses JetPack's system PyGObject bindings on the Jetson.
+
+## Live demo: mission control
+
+A web page served from the scout flies a recorded drone mission through the
+real pipeline: frames are tagged on the scout, sent to the cloudlet over an
+emulated radio link, banked while the link is down and drained by priority
+when it returns. The operator picks the mission, the link's behaviour and the
+query, can cut or throttle the link and change the query in flight, and gets a
+debrief of every run.
+
+It takes two processes, normally on two machines.
+
+**What each machine needs**
+
+- Cloudlet: this repository and `uv sync`. No model is loaded there.
+- Scout: `uv sync --extra model --extra demo`, the missions in `data/missions/`
+  and the tagger bundles they name in `data/models/`. Both folders are local
+  and gitignored, so copy them over (for example with `rsync`). The CLIP weights
+  must be in the Hugging Face cache; without internet set `HF_HUB_OFFLINE=1`.
+- Jetson as the scout: keep the environment from `make sync-jetson`, make sure
+  the web server's one dependency is in it (`uv pip install "aiohttp>=3.14.4"`),
+  and start the server with `.venv/bin/python` instead of `uv run`, which would
+  try to re-resolve the environment.
+
+**1. Start the cloudlet side**
+
+```sh
+uv run python -m tagurit.mission.cloudlet
+```
+
+It listens on port 9199 for images and 9198 for query changes; the scout must
+be able to reach both. It keeps every delivered frame in memory, so restart it
+before a long session.
+
+**2. Start the scout side**
+
+```sh
+uv run python -m tagurit.mission.server --cloudlet-host CLOUDLET_HOST
+# on the Jetson
+HF_HUB_OFFLINE=1 .venv/bin/python -m tagurit.mission.server --cloudlet-host CLOUDLET_HOST
+```
+
+Wait for the line `Ready`: the taggers are loaded first, which can take a
+minute or two. To rehearse on one machine, start both there and pass
+`--cloudlet-host 127.0.0.1`.
+
+**3. Open the page**
+
+Browse to `http://SCOUT_HOST:8080/` from any machine that can reach the scout.
+The page talks to the scout directly, not through the emulated link.
+
+**4. Fly a mission**
+
+1. Choose a mission clip, a link profile, flow control, the encoder, a bank cap
+   and the first query, then press Start mission. The hardware encoder is
+   offered only where it passed its probe.
+2. In flight, the scout is on the left, the link in the middle and the cloudlet
+   on the right. Frames outlined green are detections, grey ones are not. With
+   the Manual profile the link column has Cut, Restore and rate buttons; the
+   other profiles drive the link by themselves, from the seed.
+3. Send a new query from the cloudlet side at any time. It crosses the same
+   link, so during an outage it arrives when the link returns, and the frames
+   still waiting are rescored.
+4. The run ends when the clip ends, or at End mission. Nothing is drained
+   afterwards: frames still on the scout are reported as left there.
+5. The debrief has three tabs: whether each target was delivered and how that
+   compares with sending in capture order (FIFO), how good the tagger's
+   detections were and what tagging cost, and what the link did. Compare with
+   an earlier run from the menu at the top.
+6. New mission or Reset returns to setup. Nothing needs restarting between runs.
+
+Each run is saved in `data/runs/RUN_ID/` on the scout: `debrief.json`, the
+per-frame table `frames.csv`, the link's history `link.csv` and the client's
+event log `events.csv`.
+
+**Without a scout**
+
+The page also runs against a built-in simulator, which is how its layout can be
+checked on a laptop with nothing else running. Serve the repository root and
+add `?mock` (the corner of the page then says "mock data"):
+
+```sh
+python3 -m http.server 8000
+# then open http://127.0.0.1:8000/src/tagurit/mission/static/index.html?mock
+```
+
+**If something looks wrong**
+
+- Nothing is delivered and the link column stays on "connecting", or Start is
+  refused with "the query service did not answer": the cloudlet side is not
+  reachable. Check both ports, then restart it.
+- The scout shows DISCONNECTED while the link is up: it has just reconnected or
+  is about to. After an outage the client retries on its own schedule, which
+  can take around twenty seconds.
+- A rate cap delivers almost nothing: one frame is about 0.3 to 0.4 MB, so
+  500 kbps carries one every five to seven seconds.
+- A run ends as failed: the reason is in the debrief's subtitle and in the
+  scout's terminal.
 
 ## Lossless H.264 size experiment
 
