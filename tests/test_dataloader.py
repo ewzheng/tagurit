@@ -21,6 +21,7 @@ def visdrone_root(tmp_path: Path) -> Path:
 
 def test_datasets_are_named() -> None:
     assert sorted(dataloader.DATASETS) == [
+        "missions",
         "seadronessee",
         "sparse-seadronessee",
         "sparse-visdrone",

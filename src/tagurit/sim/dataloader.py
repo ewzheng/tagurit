@@ -6,7 +6,12 @@ exposes ``sequences(root)`` and ``load(root, name, fps)`` over its own
 on-disk layout under ``data/<dataset>``; this module only names the
 datasets and dispatches. Adding a dataset is a new parser module and one
 entry in ``DATASETS``. Several datasets can share a parser: the synthetic
-sparse streams ``scripts/make_sparse.py`` writes all use ``framelist``.
+sparse streams ``scripts/make_sparse.py`` writes all use ``framelist``, as
+do the mission videos ``scripts/label_mission.py`` cuts into frames. A
+mission's timestamps are positions in its video, so that labels and clips
+written as video times line up: the first frame need NOT be at zero, spans
+cut out of the mission leave gaps, and the ``fps`` passed to ``load`` plays
+no part.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ DATASETS: dict[str, ModuleType] = {
     "sparse-seadronessee": framelist,
     "sparse-visdrone-car": framelist,
     "sparse-visdrone-person": framelist,
+    "missions": framelist,
 }
 
 DATA_DIR = Path("data")

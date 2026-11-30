@@ -1,0 +1,19 @@
+label,start,end,keep,detector,review
+bear,0:05.0,0:05.1,0,bear 0.78,"haiku: stone or concrete slab, not an animal"
+plastic scrap,2:06.6,2:08.7,1,bird 0.75,haiku: black plastic scrap; widened by one frame each side; row 3 is the same object
+zebra,2:07.1,2:07.2,0,zebra 0.50,haiku: same plastic scrap as row 2
+bear,3:54.7,3:55.3,0,bear 0.44,haiku: drone's shadow
+person,4:05.7,4:07.3,1,person 0.93,"haiku: person lying down, red trousers; not in the frames either side; human (Elias): confirmed"
+person,4:53.7,4:53.8,0,person 0.53,haiku: too small to identify
+fire hydrant,7:36.9,7:37.0,0,fire hydrant 0.48,haiku: bare ground
+bird,7:40.4,7:41.5,0,bird 0.56,"haiku: this is the person of row 9, not a bird; row 9 widened to cover it"
+person,7:40.4,7:42.0,1,person 0.71,"haiku: person lying down, dark jacket; start widened from 7:41.4 to cover row 8; human (Elias): confirmed"
+bird,11:13.6,11:14.7,1,bird 0.79,haiku: a real bird in flight
+person,11:31.7,11:33.2,1,person 0.92,"haiku: person lying down, red jacket, possibly a mannequin; start widened by one frame; human (Elias): confirmed"
+bear,12:12.7,12:12.8,0,bear 0.43,haiku: shadow under bushes
+fire hydrant,12:36.2,12:36.3,0,fire hydrant 0.50,"haiku: white pipe cap at the frame corner. human (Elias): the dark shape in the ditch is a black drainage sock with a rock, not a person"
+sports ball,13:20.2,13:20.3,0,sports ball 0.44,haiku: white stone or scrap
+train,14:04.3,14:05.4,0,train 0.45,haiku: same concrete barrier as row 16
+concrete barrier,14:03.3,14:08.4,1,bench 0.82,haiku: concrete jersey barrier; start widened from 14:05.8 to cover row 15 and the frames before it
+broccoli,14:35.8,14:37.4,0,broccoli 0.46,haiku: rock
+sheep,14:36.3,14:38.4,0,sheep 0.59,"haiku: blurred rocks during landing, no object"

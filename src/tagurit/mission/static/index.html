@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>tagurit · mission control</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body data-view="setup">
+    <header class="top">
+      <div class="brand">tagurit<span>mission control</span></div>
+      <div class="run" id="top-run"></div>
+      <div class="targets" id="top-targets"></div>
+      <div class="clock">
+        <b id="top-elapsed">0:00</b><span id="top-duration"></span>
+        <div class="progress"><i id="top-progress"></i></div>
+      </div>
+      <div class="phase" id="top-phase">ready</div>
+      <div class="actions">
+        <button id="btn-stop" class="danger">End mission</button>
+        <button id="btn-reset">Reset</button>
+      </div>
+      <span class="mock-note" id="mock-badge" hidden>mock data</span>
+    </header>
+
+    <main>
+      <!-- Setup ------------------------------------------------------------------------>
+      <section class="view" id="view-setup">
+        <div class="setup">
+          <div class="setup-form">
+            <h1>New mission</h1>
+            <div class="field">
+              <h2>Mission</h2>
+              <div class="list" id="pick-mission"></div>
+            </div>
+            <div class="field">
+              <h2>
+                Link profile
+                <label class="seed">seed <input id="in-seed" type="number" min="0" step="1" /></label>
+              </h2>
+              <div class="choices three" id="pick-profile"></div>
+            </div>
+            <div class="field pair">
+              <div>
+                <h2>Flow control</h2>
+                <div class="choices two" id="pick-window"></div>
+              </div>
+              <div>
+                <h2>Encoder</h2>
+                <div class="choices two" id="pick-encoder"></div>
+              </div>
+            </div>
+            <div class="field">
+              <h2>Bank cap <small>frames</small></h2>
+              <div class="choices four slim" id="pick-cap"></div>
+            </div>
+            <div class="field">
+              <h2>First query</h2>
+              <input id="in-query" class="text" type="text" spellcheck="false" />
+              <div class="presets" id="setup-presets"></div>
+            </div>
+            <button id="btn-start" class="primary big">Start mission</button>
+          </div>
+
+          <div class="setup-preview">
+            <h2>Preview</h2>
+            <div class="screen">
+              <video id="preview-video" controls muted playsinline preload="metadata"></video>
+              <img id="preview-poster" alt="" />
+            </div>
+            <div class="preview-name" id="preview-name"></div>
+            <dl class="facts" id="preview-facts"></dl>
+          </div>
+
+          <div class="setup-runs">
+            <h2>Earlier runs</h2>
+            <div id="runs-list" class="runs"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Live ------------------------------------------------------------------------->
+      <section class="view" id="view-live">
+        <div class="live">
+          <!-- what is on the drone -->
+          <section class="col scout">
+            <header>
+              <h3>Scout</h3>
+              <span class="aside" id="scout-clock"></span>
+            </header>
+            <div class="screen">
+              <video id="scout-video" muted playsinline preload="auto" hidden></video>
+              <img id="scout-img" alt="" />
+              <div class="tile" id="scout-tile"></div>
+            </div>
+            <div class="under">
+              <span class="prio" id="scout-priority"></span>
+              <span class="detbadge" id="scout-det">detection</span>
+              <span class="looking">looking for <b id="scout-query"></b></span>
+            </div>
+            <div class="believes" id="scout-believes">
+              believes <b id="scout-state">CONNECTED</b>
+              <span id="scout-state-for"></span>
+            </div>
+            <div class="queues">
+              <div class="queue">
+                <div class="queue-count"><b id="q-live">0</b><label>live queue</label></div>
+                <div class="strip" id="live-strip"></div>
+                <span class="more" id="live-more">…</span>
+              </div>
+              <div class="queue">
+                <div class="queue-count">
+                  <b id="q-bank">0</b><label id="q-bank-label">bank</label>
+                  <span class="evicted" id="q-evicted"></span>
+                </div>
+                <div class="strip" id="bank-strip"></div>
+                <span class="more" id="bank-more">…</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- the radio between them -->
+          <section class="col link" id="link-col">
+            <header><h3>Link</h3></header>
+            <b class="link-word" id="link-word">UP</b>
+            <div class="link-cap" id="link-cap"></div>
+            <div class="link-sub" id="link-sub"></div>
+            <div class="link-rate"><b id="link-rate">0</b><label>rate</label></div>
+            <div class="tx" id="tx" data-status="idle">
+              <b><i></i><span id="tx-word">idle</span></b>
+              <span id="tx-detail"></span>
+              <small id="tx-count"></small>
+            </div>
+            <div class="link-note" id="link-note"></div>
+            <div class="transit" id="link-transit">
+              <label>query crossing</label>
+              <b id="transit-phrases"></b>
+              <span id="transit-attempt"></span>
+            </div>
+            <div class="window" id="link-window">window <b id="q-window">0</b></div>
+            <div class="manual" id="manual">
+              <button id="btn-cut" class="danger">Cut</button>
+              <button id="btn-restore">Restore</button>
+              <div class="rates" id="rates"></div>
+            </div>
+          </section>
+
+          <!-- what the operator has -->
+          <section class="col cloud">
+            <header>
+              <h3>Cloudlet</h3>
+              <span class="aside" id="cloud-clock"></span>
+            </header>
+            <div class="screen" id="cloud-screen">
+              <img id="cloud-img" alt="" />
+              <div class="waiting" id="cloud-waiting">nothing yet</div>
+              <div class="stale" id="cloud-stale">
+                <b id="cloud-stale-time"></b><span>since last frame</span>
+              </div>
+            </div>
+            <div class="under">
+              <span class="arrived" id="cloud-arrived"></span>
+            </div>
+            <div class="arrivals">
+              <label>latest arrivals</label>
+              <div class="strip" id="cloud-strip"></div>
+            </div>
+            <div class="ask">
+              <div class="query-row">
+                <input id="live-query" class="text" type="text" spellcheck="false"
+                  placeholder="new query" />
+                <button id="btn-query" class="primary">Send</button>
+              </div>
+              <div class="ask-foot">
+                <div class="presets" id="live-presets"></div>
+                <span class="query-status" id="query-status"></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="strip-chart">
+            <header>
+              <h3>Bank over time</h3>
+              <div class="legend">
+                <span><i class="k k-down"></i>link down</span>
+                <span><i class="k k-cap"></i>rate capped</span>
+                <span><i class="k k-ask"></i>query change</span>
+              </div>
+            </header>
+            <canvas id="live-chart"></canvas>
+          </section>
+        </div>
+      </section>
+
+      <!-- Debrief ---------------------------------------------------------------------->
+      <section class="view" id="view-debrief">
+        <div class="debrief">
+          <div class="debrief-head">
+            <div>
+              <h1 id="db-title">Debrief</h1>
+              <p id="db-sub"></p>
+            </div>
+            <div class="debrief-actions">
+              <label class="compare">compare with <select id="db-compare"></select></label>
+              <a class="button" id="db-log" download>Event log</a>
+              <a class="button" id="db-json" download>Debrief JSON</a>
+              <button id="db-again">Run again</button>
+              <button id="db-new" class="primary">New mission</button>
+            </div>
+          </div>
+
+          <nav class="tabs" id="db-tabs" role="tablist" aria-label="Debrief sections">
+            <a role="tab" href="#overview" id="tabbtn-overview" aria-controls="tab-overview">Mission overview</a>
+            <a role="tab" href="#tagging" id="tabbtn-tagging" aria-controls="tab-tagging">Tagging performance</a>
+            <a role="tab" href="#network" id="tabbtn-network" aria-controls="tab-network">Network performance</a>
+          </nav>
+
+          <!-- did the mission succeed -->
+          <div class="tab" id="tab-overview" role="tabpanel" aria-labelledby="tabbtn-overview">
+            <div class="tiles" id="db-tiles-overview"></div>
+            <div class="overview-cols">
+              <article class="panel">
+                <header>
+                  <h3>Targets</h3>
+                  <span class="tag" id="db-fifo-tag" hidden>FIFO: same link, frames in capture order</span>
+                </header>
+                <table id="db-targets" class="roomy"></table>
+                <p class="quiet" id="db-targets-none" hidden></p>
+              </article>
+              <article class="panel">
+                <header><h3>Not queried</h3></header>
+                <table id="db-others"></table>
+              </article>
+            </div>
+          </div>
+
+          <!-- how good the on-board tagger was -->
+          <div class="tab" id="tab-tagging" role="tabpanel" aria-labelledby="tabbtn-tagging" hidden>
+            <div class="tiles three" id="db-tiles-tagging"></div>
+            <article class="panel">
+              <header>
+                <h3>Detections</h3>
+                <span class="tag">detector labels, human-checked</span>
+              </header>
+              <table id="db-tagging" class="roomy"></table>
+              <p class="quiet" id="db-tagging-note"></p>
+            </article>
+            <div class="tagging-cols">
+              <article class="panel">
+                <header><h3>By class</h3></header>
+                <table id="db-classes"></table>
+              </article>
+              <article class="panel">
+                <header>
+                  <h3>Frames sent</h3>
+                  <label class="check"><input type="checkbox" id="db-only" /> targets only</label>
+                </header>
+                <div class="sheet" id="db-sheet"></div>
+                <button id="db-more">More</button>
+              </article>
+            </div>
+          </div>
+
+          <!-- what the link did and what it cost -->
+          <div class="tab" id="tab-network" role="tabpanel" aria-labelledby="tabbtn-network" hidden>
+            <div class="tiles three" id="db-tiles-network"></div>
+            <article class="panel chart tall">
+              <header>
+                <h3>Outage and recovery</h3>
+                <div class="legend">
+                  <span><i class="k k-bank"></i>bank</span>
+                  <span><i class="k k-queue"></i>live queue</span>
+                  <span><i class="k k-down"></i>link down</span>
+                  <span><i class="k k-cap"></i>rate capped</span>
+                  <span><i class="k k-hit"></i>target sent</span>
+                  <span><i class="k k-other"></i>other sent</span>
+                  <span><i class="k k-ask"></i>query change</span>
+                  <span id="db-compare-key" hidden><i class="k k-dash"></i><em></em></span>
+                </div>
+              </header>
+              <canvas id="db-chart"></canvas>
+            </article>
+            <article class="panel">
+              <header><h3>Query changes</h3></header>
+              <table id="db-queries"></table>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" hidden></div>
+
+    <script src="mock.js"></script>
+    <script src="charts.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

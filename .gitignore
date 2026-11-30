@@ -279,5 +279,10 @@ dkms.conf
 docs/plans/*
 docs/specs/*
 data/
+# mission videos are large; their labels files are small and tracked
+missions/*.MP4
+missions/*.mp4
+missions/*.mov
+missions/*.MOV
 native/build/
 .claude/settings.local.json

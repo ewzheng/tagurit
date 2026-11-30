@@ -4017,6 +4017,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+demo = [
+    { name = "aiohttp" },
+]
 model = [
     { name = "anomalib" },
     { name = "nvidia-cudss-cu12", marker = "python_full_version < '3.11' and platform_machine == 'aarch64' and sys_platform == 'linux'" },
@@ -4037,6 +4040,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp", marker = "extra == 'demo'", specifier = ">=3.14.4" },
     { name = "anomalib", marker = "extra == 'model'", specifier = ">=2.6.2" },
     { name = "gabriel-client", specifier = "==5.2.0" },
     { name = "gabriel-protocol", specifier = "==5.1" },
@@ -4055,7 +4059,7 @@ requires-dist = [
     { name = "websockets", marker = "python_full_version < '3.12'", specifier = ">=15" },
     { name = "websockets", marker = "python_full_version >= '3.12'", specifier = ">=17.1" },
 ]
-provides-extras = ["model"]
+provides-extras = ["model", "demo"]
 
 [package.metadata.requires-dev]
 dev = [

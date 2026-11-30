@@ -1,0 +1,27 @@
+label,start,end,keep,detector,review
+skip,0:00.0,0:17.9,1,,human (Elias): the mission starts at 0:18; take-off is not part of it
+car,0:06.5,0:17.1,0,car 0.73,"claude: a pickup on the road beyond the field, seen at take-off; correct but far away; human (Elias): before the mission starts, not intended"
+bench,0:31.5,0:31.6,0,bench 0.45,claude: stone slab in the grass
+bottle,0:41.0,1:00.1,1,bottle 0.78,claude: a water bottle with a blue cap; correct
+train,2:07.1,2:07.2,0,train 0.53,claude: corner of a concrete barrier
+bear,2:08.6,2:08.7,0,bear 0.49,claude: a rock
+bench,2:09.1,2:18.2,0,bench 0.66,"claude: stone slab in the grass, rubble not an object; switched off"
+person,2:26.6,2:33.7,1,person 0.94,"claude: person lying down, green jacket; correct"
+bicycle,2:39.6,2:42.7,1,bicycle 0.83,claude: a green bicycle lying in the grass; correct
+person,3:22.6,3:23.2,1,kite 0.58,"claude: this is a person lying down, not a kite; same person as rows 10 and 11"
+person,3:23.6,3:26.2,1,bird 0.79,"claude: the same person, not a bird; end widened from 3:25.2 to cover row 11"
+backpack,3:26.1,3:26.2,0,backpack 0.46,claude: the same person at the frame edge; covered by row 10
+person,3:43.2,3:46.3,1,person 0.85,"claude: person lying down, red trousers; correct"
+duffel bag,3:56.2,3:58.3,1,train 0.58,claude: a long blue-grey bag lying in the grass; row 14 is the same bag
+truck,3:57.2,3:58.3,0,truck 0.40,claude: same bag as row 13
+duffel bag,4:18.7,4:19.8,1,person 0.62,"claude: light blue fabric with a dark end, cut off at the frame edge; the bag of row 13, not a person; human (Elias): agreed"
+plastic scrap,4:54.7,4:55.8,1,bird 0.53,"claude: a small pale scrap of litter, not a bird"
+bear,5:15.7,5:15.8,0,bear 0.41,haiku: a shrub
+airplane,7:49.9,8:11.5,0,airplane 0.95,"haiku: the box covers the path and building, no aircraft; switched off"
+person,7:50.9,7:53.0,1,person 0.80,"haiku: person walking, orange top; correct"
+person,7:53.9,8:07.4,1,person 0.78,"haiku: person walking, orange top; still in view after the run, so end widened from 8:02.5 to meet row 22"
+car,8:01.9,8:07.5,1,car 0.94,haiku: dark SUV on the gravel; correct
+person,8:07.4,8:21.5,1,person 0.94,"haiku: person walking, orange T-shirt and cap; correct"
+orange,8:23.4,8:24.0,0,orange 0.43,haiku: orange brick chip in the gravel
+carrot,8:23.9,8:25.0,0,carrot 0.71,haiku: orange brick chip in the gravel; switched off
+carrot,8:26.4,8:26.5,0,carrot 0.52,haiku: tiny orange chip
