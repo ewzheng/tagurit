@@ -211,6 +211,8 @@ def test_run_hands_tagged_frames_to_the_client(monkeypatch: pytest.MonkeyPatch) 
             "event_log": None,
             "bank_order": order,
             "rescorers": None,
+            "bank_capacity": None,
+            "detection_threshold": None,
         }
     ]
 

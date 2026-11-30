@@ -16,7 +16,13 @@ from tagurit.client.adaptive_window import (
     AdaptiveWindowController,
     WindowDecision,
 )
-from tagurit.client.config import IMAGE_CODEC, INFLIGHT_WINDOW, LOOP_INTERVAL_SECONDS, VIDEO_CRF
+from tagurit.client.config import (
+    BANK_CAPACITY,
+    IMAGE_CODEC,
+    INFLIGHT_WINDOW,
+    LOOP_INTERVAL_SECONDS,
+    VIDEO_CRF,
+)
 from tagurit.client.encoder_selection import select_encoder
 from tagurit.client.frame_scheduler import FrameScheduler
 from tagurit.client.gabriel_transport import GabrielTransport
@@ -41,6 +47,8 @@ async def run_client(
     metrics_report_interval_seconds: float = 2.0,
     bank_order: BankOrder | None = None,
     rescorers: AsyncIterable[Rescorer] | None = None,
+    bank_capacity: int | None = BANK_CAPACITY,
+    detection_threshold: float | None = None,
 ) -> None:
     """
     Collect scored frames while Gabriel sends and reconnects as needed
@@ -65,6 +73,9 @@ async def run_client(
         - bank_order (BankOrder | None): Chooses the next banked frame; None uses highest priority
         - rescorers (AsyncIterable[Rescorer] | None): One rescorer per query change, applied
           to waiting frames
+        - bank_capacity (int | None): Most frames the bank may hold; None is no limit
+        - detection_threshold (float | None): Score from which a live frame is sent ahead of
+          the live frames below it; None sends the live queue strictly FIFO
 
     Return:
         void
@@ -76,7 +87,12 @@ async def run_client(
     # Create the scheduler and counters for this client run
     if window_size is None:
         window_size = INITIAL_WINDOW if adaptive_window else INFLIGHT_WINDOW
-    scheduler = FrameScheduler(window_size=window_size, bank_order=bank_order)
+    scheduler = FrameScheduler(
+        window_size=window_size,
+        bank_order=bank_order,
+        bank_capacity=bank_capacity,
+        detection_threshold=detection_threshold,
+    )
     selected_encoder = select_encoder(encoder, IMAGE_CODEC, VIDEO_CRF)
     controller = (
         AdaptiveWindowController(time.monotonic(), metrics_window_seconds, window_size)
@@ -127,6 +143,24 @@ async def run_client(
     )
     transport.set_link_allowed(True)
 
+    # Report every frame the bank capacity removed since the last check
+    def report_evictions() -> None:
+        for frame in scheduler.take_evicted():
+            if event_log is not None:
+                event_log.record(
+                    "evict",
+                    session_id,
+                    frame.frame_id,
+                    live_count=scheduler.live_count(),
+                    bank_count=scheduler.stored_count(),
+                    inflight_count=scheduler.inflight_count(),
+                )
+            report_event(
+                "EVICT",
+                f"Frame {frame.frame_id} dropped by bank capacity "
+                f"{scheduler.bank_capacity} | priority={frame.priority:.2f}",
+            )
+
     # Collect frames independently of connection attempts and transmission
     async def collect_frames() -> None:
         nonlocal arrivals
@@ -147,6 +181,7 @@ async def run_client(
                 )
             lane = "bank" if scheduler.state == SchedulerState.DISCONNECTED else "live"
             report_event("ARRIVE", f"Frame {frame.frame_id} -> {lane}")
+            report_evictions()
 
         # Keep transmission and queue maintenance active after input ends
         report_event("INPUT", "Frame source ended; waiting for retained frames")
@@ -189,6 +224,7 @@ async def run_client(
                     "MIGRATE",
                     f"Frame {frame.frame_id} live -> bank | priority={frame.priority:.2f}",
                 )
+                report_evictions()
 
             await asyncio.sleep(LOOP_INTERVAL_SECONDS)
 

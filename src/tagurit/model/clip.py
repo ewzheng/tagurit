@@ -441,7 +441,8 @@ class ClipScorer:
         processor = AutoImageProcessor.from_pretrained(config.model)
 
         def tokenize(prompts: list[str]) -> Mapping[str, torch.Tensor]:
-            return tokenizer(prompts, padding=True, return_tensors="pt")
+            # Cut to the text encoder's length: a longer phrase would fail the forward pass.
+            return tokenizer(prompts, padding=True, truncation=True, return_tensors="pt")
 
         return cls(
             model,

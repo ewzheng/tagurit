@@ -365,7 +365,7 @@ def test_live_migration() -> None:
     # Move one oldest live frame after each full interval
     def check_interval_and_oldest_frame() -> None:
         now = 0.0
-        scheduler = FrameScheduler(window_size=1, clock=lambda: now)
+        scheduler = FrameScheduler(window_size=1, migration_interval=5.0, clock=lambda: now)
         first = _make_frame(30, 0.20)
         second = _make_frame(10, 0.90)
         scheduler.add_frame(first)
@@ -400,7 +400,7 @@ def test_live_migration() -> None:
     # Use original arrival order when migrated and banked scores tie
     def check_original_arrival_order() -> None:
         now = 0.0
-        scheduler = FrameScheduler(window_size=1, clock=lambda: now)
+        scheduler = FrameScheduler(window_size=1, migration_interval=5.0, clock=lambda: now)
         earlier = _make_frame(30, 0.90)
         later = _make_frame(10, 0.90)
         scheduler.add_frame(earlier)
@@ -416,7 +416,7 @@ def test_live_migration() -> None:
     # Retry reports must not postpone the next move
     def check_repeated_down_reports() -> None:
         now = 0.0
-        scheduler = FrameScheduler(window_size=1, clock=lambda: now)
+        scheduler = FrameScheduler(window_size=1, migration_interval=5.0, clock=lambda: now)
         frame = _make_frame(1)
         scheduler.add_frame(frame)
         scheduler.set_connected(False)
@@ -429,7 +429,7 @@ def test_live_migration() -> None:
     # A new outage must wait its own full interval
     def check_timer_reset() -> None:
         now = 0.0
-        scheduler = FrameScheduler(window_size=1, clock=lambda: now)
+        scheduler = FrameScheduler(window_size=1, migration_interval=5.0, clock=lambda: now)
         frame = _make_frame(1)
         scheduler.add_frame(frame)
         scheduler.set_connected(False)
@@ -449,7 +449,7 @@ def test_live_migration() -> None:
     # A waiting frame can move while the unresolved frame remains retained
     def check_inflight_is_untouched() -> None:
         now = 0.0
-        scheduler = FrameScheduler(window_size=1, clock=lambda: now)
+        scheduler = FrameScheduler(window_size=1, migration_interval=5.0, clock=lambda: now)
         inflight = _make_frame(1)
         waiting = _make_frame(2)
         scheduler.add_frame(inflight)
@@ -472,7 +472,7 @@ def test_live_migration() -> None:
     # Late timer checks must not move a burst of frames
     def check_late_poll() -> None:
         now = 0.0
-        scheduler = FrameScheduler(window_size=1, clock=lambda: now)
+        scheduler = FrameScheduler(window_size=1, migration_interval=5.0, clock=lambda: now)
         first = _make_frame(1)
         second = _make_frame(2)
         scheduler.add_frame(first)
@@ -488,7 +488,7 @@ def test_live_migration() -> None:
     # Reintegration must keep waiting live frames in their existing lane
     def check_no_migration_while_reintegrating() -> None:
         now = 0.0
-        scheduler = FrameScheduler(window_size=1, clock=lambda: now)
+        scheduler = FrameScheduler(window_size=1, migration_interval=5.0, clock=lambda: now)
         live = _make_frame(1)
         scheduler.add_frame(live)
         scheduler.set_connected(False)

@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 from tagurit.client.config import (
+    BANK_CAPACITY,
     INFLIGHT_WINDOW,
     LIVE_FRAME_WEIGHT,
     LIVE_TO_BANK_INTERVAL_SECONDS,
@@ -34,9 +35,16 @@ class FrameScheduler:
     Route scored frames and select their transmission order
 
     Live frames use FIFO order and banked frames use highest priority first
+    With a detection threshold a waiting live frame at or above it goes before the others
+    A supplied bank order also picks among those live detections and otherwise the oldest goes
+    Live frames below the threshold keep FIFO order
     Equal scores use original scheduler arrival order across both queues
     A supplied bank order replaces highest priority first for banked frames
-    It sees waiting frames and every reserved or acknowledged frame so repeats can wait
+    It sees the waiting frames of one queue and every reserved or acknowledged frame
+    so repeats can wait
+    A bank capacity bounds the bank and NEVER the live queue or the in-flight window
+    A frame entering a full bank evicts the lowest score held only when its own is higher
+    Otherwise the entering frame itself is not kept and evicted frames are gone for good
     Calls MUST be serialized by the caller
 
     Parameters:
@@ -46,6 +54,9 @@ class FrameScheduler:
         - window_size (int): Maximum number of reserved frames
         - clock (Callable): Monotonic clock used for timing and offline tests
         - bank_order (BankOrder | None): Chooses the next banked frame or None for highest priority
+        - bank_capacity (int | None): Most frames the bank may hold or None for no limit
+        - detection_threshold (float | None): Score from which a live frame is sent ahead of
+          the live frames below it or None to send the live queue strictly FIFO
     """
 
     # Create the queues, turn pattern and disconnected timer
@@ -57,11 +68,29 @@ class FrameScheduler:
         clock: Callable[[], float] = time.monotonic,
         window_size: int = INFLIGHT_WINDOW,
         bank_order: BankOrder | None = None,
+        bank_capacity: int | None = BANK_CAPACITY,
+        detection_threshold: float | None = None,
     ) -> None:
 
         if type(window_size) is not int or window_size < 1:
             raise ValueError("Window size must be a positive integer")
         self._window_size = window_size
+
+        if bank_capacity is not None and (type(bank_capacity) is not int or bank_capacity < 1):
+            raise ValueError("Bank capacity must be a positive integer or None")
+        self._bank_capacity = bank_capacity
+
+        if detection_threshold is not None:
+            if isinstance(detection_threshold, bool) or not isinstance(
+                detection_threshold, (int, float)
+            ):
+                raise ValueError("Detection threshold must be a finite number or None")
+            if not math.isfinite(detection_threshold):
+                raise ValueError("Detection threshold must be a finite number or None")
+        self._detection_threshold = detection_threshold
+
+        # Hold frames the capacity removed until the caller collects them
+        self._evicted: list[ImageFrame] = []
 
         # Reject invalid queue weights and timer intervals
         if type(live_weight) is not int or type(stored_weight) is not int:
@@ -193,12 +222,55 @@ class FrameScheduler:
         arrival_order = self._arrival_order
 
         if self._state == SchedulerState.DISCONNECTED:
-            entry = PriorityBankEntry(arrival_order=arrival_order, frame=frame)
-            heapq.heappush(self._priority_bank, entry)
+            self._bank(PriorityBankEntry(arrival_order=arrival_order, frame=frame))
         else:
             self._live_queue.append(LiveQueueEntry(arrival_order=arrival_order, frame=frame))
 
         self._arrival_order += 1
+
+    # Place an entry in the bank and make room for it when the bank is full
+    def _bank(self, entry: PriorityBankEntry) -> None:
+        if self._bank_capacity is not None and len(self._priority_bank) >= self._bank_capacity:
+            # The lowest score goes first and the oldest arrival among equal scores
+            lowest = min(
+                self._priority_bank,
+                key=lambda held: (held.frame.priority, held.arrival_order),
+            )
+
+            # Nothing held scores lower so the entering frame is the one not kept
+            if lowest.frame.priority >= entry.frame.priority:
+                self._evicted.append(entry.frame)
+                return
+
+            self._priority_bank.remove(lowest)
+            heapq.heapify(self._priority_bank)
+            self._evicted.append(lowest.frame)
+
+        heapq.heappush(self._priority_bank, entry)
+
+    # Hand over the frames the bank capacity removed since the last call
+    def take_evicted(self) -> list[ImageFrame]:
+        """
+        Collect frames removed by the bank capacity since the previous call
+
+        A frame appears here once and the scheduler no longer retains it
+        The caller MUST poll after adding or migrating frames to learn of removals
+
+        Return:
+            Evicted ImageFrames in the order they were removed
+        """
+        evicted, self._evicted = self._evicted, []
+        return evicted
+
+    @property
+    def bank_capacity(self) -> int | None:
+        """
+        Read the most frames the bank may hold
+
+        Return:
+            Positive capacity or None when the bank is unlimited
+        """
+        return self._bank_capacity
 
     # Move one oldest waiting live frame when the disconnected timer is due
     def migrate_live_frame(self) -> ImageFrame | None:
@@ -208,6 +280,7 @@ class FrameScheduler:
         The caller MUST poll this method while running the client
         Original arrival order is preserved and the in-flight frame is untouched
         Delayed polls move only one frame rather than catching up in a burst
+        The moved frame competes for room like an arrival when the bank is full
 
         Return:
             Moved ImageFrame or None when no move occurs
@@ -233,8 +306,8 @@ class FrameScheduler:
         bank_entry = PriorityBankEntry(
             arrival_order=live_entry.arrival_order, frame=live_entry.frame
         )
-        heapq.heappush(self._priority_bank, bank_entry)
         self._live_queue.popleft()
+        self._bank(bank_entry)
         return live_entry.frame
 
     # Select a frame while retaining it in the in-flight window
@@ -258,19 +331,76 @@ class FrameScheduler:
         from_bank = False
 
         if self._state == SchedulerState.CONNECTED:
-            frame = self._live_queue.popleft().frame
+            frame = self._take_live_frame()
         else:
             use_live_queue = self._turn_pattern[self._turn_index]
             self._turn_index = (self._turn_index + 1) % len(self._turn_pattern)
 
             if self._live_queue and (use_live_queue or not self._priority_bank):
-                frame = self._live_queue.popleft().frame
+                frame = self._take_live_frame()
             else:
                 frame = self._take_banked_frame()
                 from_bank = True
 
         self._inflight[frame.frame_id] = InflightEntry(frame, from_bank)
         return frame
+
+    # List the waiting live frames that are detections, oldest first
+    def _live_detections(self) -> list[LiveQueueEntry]:
+        if self._detection_threshold is None:
+            return []
+        return [
+            entry for entry in self._live_queue if entry.frame.priority >= self._detection_threshold
+        ]
+
+    # Remove and return the live frame to send next: a detection if one waits, else the oldest
+    def _take_live_frame(self) -> ImageFrame:
+        detections = self._live_detections()
+        if not detections:
+            return self._live_queue.popleft().frame
+
+        # The supplied order picks among detections as it does in the bank
+        entry = detections[0]
+        if self._bank_order is not None:
+            entries, timestamps, priorities, sent = self._order_view(detections)
+            entry = entries[self._choose(entries, timestamps, priorities, sent)]
+
+        self._live_queue.remove(entry)
+        return entry.frame
+
+    def live_order(self, limit: int) -> list[int]:
+        """
+        Read the IDs of the next live frames in the order the live queue would send them
+
+        The preview assumes no further arrivals and ignores banked turns
+        The queues are NOT changed
+
+        Parameters:
+            - limit (int): Most frame IDs to return
+
+        Return:
+            Frame IDs with the next to send first
+        """
+        limit = max(0, limit)
+        detections = self._live_detections()
+        order = [entry.frame.frame_id for entry in detections[:limit]]
+
+        # Mark each preview pick as sent so the next pick follows it
+        if self._bank_order is not None and detections:
+            entries, timestamps, priorities, sent = self._order_view(detections)
+            order = []
+            while len(order) < min(limit, len(entries)):
+                choice = self._choose(entries, timestamps, priorities, sent)
+                sent[choice] = True
+                order.append(entries[choice].frame.frame_id)
+
+        ahead = {entry.frame.frame_id for entry in detections}
+        for entry in self._live_queue:
+            if len(order) >= limit:
+                break
+            if entry.frame.frame_id not in ahead:
+                order.append(entry.frame.frame_id)
+        return order
 
     # List every frame still waiting in either queue
     def waiting_frames(self) -> list[ImageFrame]:
@@ -327,7 +457,10 @@ class FrameScheduler:
     # List waiting banked frames in arrival order followed by frames already sent
     def _bank_view(self) -> tuple[list[PriorityBankEntry], list[float], list[float], list[bool]]:
         entries = sorted(self._priority_bank, key=lambda entry: entry.arrival_order)
+        return self._order_view(entries)
 
+    # Lay waiting frames out for the supplied order, followed by frames already sent
+    def _order_view(self, entries: list) -> tuple[list, list[float], list[float], list[bool]]:
         # Reserved frames count as sent so their encounters are not chosen twice
         reserved = [
             (entry.frame.timestamp, entry.frame.priority) for entry in self._inflight.values()
@@ -341,7 +474,7 @@ class FrameScheduler:
     # Ask the bank order for a waiting frame and reject any other answer
     def _choose(
         self,
-        entries: list[PriorityBankEntry],
+        entries: list,
         timestamps: list[float],
         priorities: list[float],
         sent: list[bool],

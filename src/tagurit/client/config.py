@@ -7,7 +7,11 @@ LIVE_FRAME_WEIGHT = 2
 STORED_FRAME_WEIGHT = 1
 
 # Move one waiting live frame into the bank after each disconnected interval
-LIVE_TO_BANK_INTERVAL_SECONDS = 5.0
+LIVE_TO_BANK_INTERVAL_SECONDS = 1.0
+
+# Most frames the bank may hold, or None for no limit
+# A frame entering a full bank replaces the lowest score only when its own is higher
+BANK_CAPACITY: int | None = None
 
 # Set the minimum time between image submissions
 SEND_INTERVAL_SECONDS = 0.0

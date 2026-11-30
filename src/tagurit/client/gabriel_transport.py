@@ -68,6 +68,15 @@ class ReceiptValidationError(ValueError):
     """
 
 
+# Separate a broken encoder from connection failures that can be retried
+class FrameEncodingError(RuntimeError):
+    """
+    Report a frame the video encoder could not encode
+
+    This error ends the transport, since a new connection would meet the same encoder
+    """
+
+
 # Keep unfinished images while reconnecting Gabriel as needed
 class GabrielTransport:
     """
@@ -139,6 +148,9 @@ class GabrielTransport:
 
         # Track connection attempts and receipt validation failures
         self._receipt_error: Exception | None = None
+        self._encoding_error: Exception | None = None
+        # When this connection last returned a receipt, and when that frame was submitted
+        self._progress: tuple[float, float] | None = None
         self._attempt_number = 0
         self._active_attempt: int | None = None
         self.completed = 0
@@ -226,9 +238,15 @@ class GabrielTransport:
                     if pending.message is None:
                         self._record("encode_start", pending)
                         if self._codec in ("h264", "h265"):
-                            encoded, width, height = await asyncio.to_thread(
-                                self._video_encoder.encode, frame.image_bytes
-                            )
+                            # Gabriel swallows what its producer raises, so the failure is
+                            # kept for the connection watcher to raise where it is seen
+                            try:
+                                encoded, width, height = await asyncio.to_thread(
+                                    self._video_encoder.encode, frame.image_bytes
+                                )
+                            except Exception as error:
+                                self._encoding_error = error
+                                raise
                             pending.message = make_image_message(
                                 self._session_id,
                                 frame.frame_id,
@@ -308,6 +326,7 @@ class GabrielTransport:
 
             # Record only validated receipts, before discarding retained bytes.
             received_at = time.monotonic()
+            self._progress = (received_at, pending.submitted_at)
             self._record("ack", pending, at=received_at)
             self._rolling_metrics.record(pending.first_submitted_at, received_at)
 
@@ -376,6 +395,12 @@ class GabrielTransport:
             if self._receipt_error is not None:
                 raise ReceiptValidationError("Receipt validation failed") from self._receipt_error
 
+            # A broken encoder is not an outage: reconnecting would only fail again
+            if self._encoding_error is not None:
+                raise FrameEncodingError(
+                    f"Video encoder failed: {self._encoding_error}"
+                ) from self._encoding_error
+
             # Treat a completed connection task as a lost connection
             if client_task.done():
                 client_task.result()
@@ -387,10 +412,16 @@ class GabrielTransport:
             if not self._ready and now - started > CONNECTION_TIMEOUT_SECONDS:
                 raise TimeoutError("Gabriel did not become ready")
 
-            # Require a matching receipt within the transmission timeout
+            # Require a matching receipt within the transmission timeout. Frames share one
+            # connection in submission order, so a frame's wait counts from the last receipt
+            # for a frame ahead of it: a slow link that keeps returning receipts is not a
+            # lost one. A frame that a later submission overtook keeps its own clock
             for pending in self._pending.values():
                 if pending.submitted_at is not None:
-                    if now - pending.submitted_at > RECEIPT_TIMEOUT_SECONDS:
+                    waiting_since = pending.submitted_at
+                    if self._progress is not None and waiting_since >= self._progress[1]:
+                        waiting_since = max(waiting_since, self._progress[0])
+                    if now - waiting_since > RECEIPT_TIMEOUT_SECONDS:
                         raise TimeoutError(
                             f"No matching receipt for frame {pending.frame.frame_id}"
                         )
@@ -405,6 +436,7 @@ class GabrielTransport:
         Network failures and timeouts mark the scheduler disconnected
         A fresh Gabriel connection retries unresolved work with the same identity
         Invalid receipts RAISE ReceiptValidationError
+        A frame the video encoder cannot encode RAISES FrameEncodingError
 
         Return:
             void
@@ -414,6 +446,7 @@ class GabrielTransport:
             self._active_attempt = self._attempt_number
             self._ready = False
             self._receipt_error = None
+            self._progress = None
 
             # Create fresh network state while keeping the application session
             client = self._create_client(self._attempt_number)
@@ -423,7 +456,9 @@ class GabrielTransport:
             try:
                 await self._watch_connection(client_task, time.monotonic())
 
-            except (OSError, WebSocketException) as error:
+            # Before Python 3.11 asyncio.TimeoutError is not an OSError, and websockets
+            # raises it when the opening handshake gets no answer
+            except (OSError, WebSocketException, asyncio.TimeoutError) as error:
                 self._report("LINK", f"Connection unavailable: {error}")
 
             finally:

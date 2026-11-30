@@ -238,6 +238,8 @@ async def run(
     adaptive_window: bool = False,
     encoder: str = "auto",
     event_log: EventLog | None = None,
+    bank_capacity: int | None = None,
+    detection_threshold: float | None = None,
 ) -> None:
     """
     Tag images and run the client on them until the images end and every frame is acknowledged.
@@ -262,6 +264,11 @@ async def run(
         - adaptive_window (bool): adjust in-flight capacity from receipt feedback
         - encoder (str): auto, software, or hardware H.264 encoding backend
         - event_log (EventLog | None): optional caller-owned client event log
+        - bank_capacity (int | None): most frames the client's bank may hold; a frame
+          entering a full bank replaces the lowest priority held only when its own is
+          higher, and None is no limit
+        - detection_threshold (float | None): priority from which a waiting live frame is
+          sent ahead of the live frames below it; None sends the live queue in capture order
 
     Return: void
     """
@@ -283,4 +290,6 @@ async def run(
         event_log=event_log,
         bank_order=bank_order,
         rescorers=rescorers,
+        bank_capacity=bank_capacity,
+        detection_threshold=detection_threshold,
     )
