@@ -110,9 +110,16 @@ encounter goes first within a pass. A recent sighting is sent before an
 old one, and an old sighting seen once still goes before any repeat and
 before every frame below the threshold; those follow by priority.
 Encounters are derived from the frames on every call, so rescoring the
-bank for a new query regroups them. `calibrate_clip.py` sets the threshold
-at the 99.5th percentile of the priorities of target-free frames, scored
-in capture order as the scout would. A bundle whose novelty window is
+bank for a new query regroups them. The threshold is a fixed 0.8
+(`tagging.order.DETECTION_THRESHOLD`), which `calibrate_clip.py` writes into
+every bundle and which needs no labelled flight: priority is already a
+normalised score. Calibrated the old way, at the 99.5th percentile of the
+priorities of target-free frames, two mission flights came to 0.801 and
+0.803, and for "a person" the fixed value found the same 7 of 7 sightings
+with the same false encounters. A percentile over unlabelled frames, of
+another flight or rolling over the flight itself, did worse, because it
+flags a fixed share of frames whatever the share that holds a target.
+`--detection-percentile` still calibrates from labelled frames. A bundle whose novelty window is
 still in seconds does not load; rebuild it with `calibrate_clip.py`.
 
 PatchCore runs through anomalib: a frozen WideResNet-50

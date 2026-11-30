@@ -28,12 +28,18 @@ from collections.abc import Sequence
 
 ENCOUNTER_GAP = 10.0  # seconds between detections that still count as one encounter
 
+# Priority from which a frame is a detection, unless a bundle says otherwise. Priority is
+# already a normalised score, so one value serves every flight: calibrated on labelled empty
+# frames, two mission flights came to 0.801 and 0.803 and gave the same detections as this.
+DETECTION_THRESHOLD = 0.8
+
 
 def detection_threshold(normal_priorities: Sequence[float], percentile: float = 99.5) -> float:
     """
     The priority that the given percentile of target-free frames stays below.
 
-    Calibrated on frames known to hold no target, scored as the scout would
+    An alternative to the fixed ``DETECTION_THRESHOLD`` for when a labelled
+    flight exists. Calibrated on frames known to hold no target, scored as the scout would
     score them, so about ``100 - percentile`` percent of empty frames end up
     counted as detections. Read by linear interpolation between the sorted
     values. No priorities, or a percentile outside (0, 100], RAISES

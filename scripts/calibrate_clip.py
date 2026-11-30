@@ -16,13 +16,15 @@ exactly the frames a PatchCore bundle with the same split would. The
 calibration only scales; frame rankings do not depend on the priority
 reference.
 
-The detection threshold for ``tagurit.tagging.order`` is calibrated too:
+The detection threshold for ``tagurit.tagging.order`` is the fixed
+``--detection-threshold``, 0.8 unless given, which needs no labels. With
+``--detection-percentile`` it is calibrated from labelled frames instead:
 the leading ``--detection-frames`` frames of the fit split are scored in
-capture order, novelty included, as the scout would score them, and the
-``--detection-percentile`` of the priorities of those holding no target
-becomes the threshold. ``--detection-frames 0`` skips it. The novelty
-window is ``--window`` tagged frames, and every image of the dataset
-counts as one frame, each crop of a sparse stream included.
+capture order, novelty included, as the scout would score them, and that
+percentile of the priorities of those holding no target becomes the
+threshold. The novelty window is ``--window`` tagged frames, and every
+image of the dataset counts as one frame, each crop of a sparse stream
+included.
 
 Weights download from the Hugging Face Hub on first use. Needs the
 ``model`` extra: ``uv sync --extra model``.
@@ -45,7 +47,7 @@ from tagurit.sim import dataloader
 from tagurit.sim.normal_tiles import sample_normal_tiles
 from tagurit.sim.trace import TraceFrame
 from tagurit.tagging.bundle import save_clip_bundle
-from tagurit.tagging.order import detection_threshold
+from tagurit.tagging.order import DETECTION_THRESHOLD, detection_threshold
 from tagurit.tagging.priority import PriorityScale
 from tagurit.tagging.tagger import Tagger
 
@@ -107,13 +109,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--tiles-per-frame", type=int, default=2)
     parser.add_argument("--percentile", type=float, default=99.0, help="calibration score -> 0.5")
     parser.add_argument(
-        "--detection-frames", type=int, default=2000, help="frames scored for the threshold"
+        "--detection-threshold",
+        type=float,
+        default=DETECTION_THRESHOLD,
+        help="priority from which a frame is a detection",
     )
     parser.add_argument(
         "--detection-percentile",
         type=float,
-        default=99.5,
-        help="share of target-free frames below the detection threshold",
+        help="calibrate the threshold instead: share of labelled target-free frames below it",
+    )
+    parser.add_argument(
+        "--detection-frames", type=int, default=2000, help="frames scored for that calibration"
     )
     parser.add_argument("--model", default=defaults.model, help="Hugging Face model id")
     parser.add_argument("--targets", nargs="+", help="query phrases; default ClipConfig's")
@@ -177,9 +184,11 @@ def main(argv: list[str] | None = None) -> None:
         f"max={max(scores):.3f}"
     )
 
-    detection = None
+    detection = args.detection_threshold
     normal: list[float] = []
-    if args.detection_frames > 0:
+    if args.detection_percentile is None:
+        print(f"detection threshold {detection:.4f}, fixed")
+    else:
         started = time.perf_counter()
         tagger = Tagger(scorer, scale, args.tile_size)
         normal = normal_frame_priorities(tagger, sequences, args.detection_frames)
@@ -201,6 +210,7 @@ def main(argv: list[str] | None = None) -> None:
         "fit_tiles": 0,
         "calibration_tiles": len(calibration),
         "percentile": args.percentile,
+        "detection": detection,
         "detection_frames": len(normal),
         "detection_percentile": args.detection_percentile,
         "seed": args.seed,
