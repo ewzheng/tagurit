@@ -30,8 +30,9 @@ ENCOUNTER_GAP = 10.0  # seconds between detections that still count as one encou
 
 # Priority from which a frame is a detection, unless a bundle says otherwise. Priority is
 # already a normalised score, so one value serves every flight: calibrated on labelled empty
-# frames, two mission flights came to 0.801 and 0.803 and gave the same detections as this.
-DETECTION_THRESHOLD = 0.8
+# frames, two mission flights came to 0.801 and 0.803. It sits just under those because one
+# sighting's best frame scores 0.7998 on the Jetson and 0.8001 on a laptop.
+DETECTION_THRESHOLD = 0.798
 
 
 def detection_threshold(normal_priorities: Sequence[float], percentile: float = 99.5) -> float:

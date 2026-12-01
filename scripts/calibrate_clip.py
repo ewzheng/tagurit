@@ -17,7 +17,7 @@ calibration only scales; frame rankings do not depend on the priority
 reference.
 
 The detection threshold for ``tagurit.tagging.order`` is the fixed
-``--detection-threshold``, 0.8 unless given, which needs no labels. With
+``--detection-threshold``, 0.798 unless given, which needs no labels. With
 ``--detection-percentile`` it is calibrated from labelled frames instead:
 the leading ``--detection-frames`` frames of the fit split are scored in
 capture order, novelty included, as the scout would score them, and that
