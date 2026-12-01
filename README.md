@@ -262,8 +262,8 @@ Every ten seconds, the controller checks recent validated receipt delay and
 acknowledged frames per second. It probes a larger window only when frames are
 waiting, and keeps the probe only when throughput improves by at least 3% and
 mean receipt delay stays at or below one second. Longer delays or a connection
-failure reduce the window. A failed probe waits 30 seconds before another
-growth attempt. These are initial heuristic settings, not a measured link
+failure reduce the window. A failed probe waits 4 seconds before another
+growth attempt, and a decision needs at least three receipts in the window. These are initial heuristic settings, not a measured link
 bandwidth estimate. `WINDOW` lines and `window_change` CSV events show every
 change and its reason.
 

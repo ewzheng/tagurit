@@ -13,9 +13,9 @@ from tagurit.client.rolling_metrics import RollingSnapshot
 WINDOW_LEVELS = (1, 2, 4, 8)
 INITIAL_WINDOW = 4
 TARGET_DELAY_MS = 1000.0
-MIN_RECEIPTS = 5
+MIN_RECEIPTS = 3
 MIN_PROBE_GAIN = 0.03
-PROBE_COOLDOWN_SECONDS = 30.0
+PROBE_COOLDOWN_SECONDS = 4.0
 
 
 @dataclass(frozen=True)

@@ -357,11 +357,13 @@ at least N and rejects smaller explicit values. Capacity sizing assumes one
 producer; additional clients share the server queue and may cause overload.
 The server allowance must be at least the desired client window to exercise
 that window fully. Optional adaptive mode changes only the client limit.
-Every ten seconds it checks recent validated receipts, reducing the limit
+Every measurement window (five seconds through `orchestrator.run`, ten in
+`sim.run_client`) with at least three receipts it checks them, reducing the limit
 when mean first-submit-to-receipt delay exceeds one second and probing upward
 only when waiting frames can use another slot. A probe is kept only if
 acknowledged frames per second improves by at least three percent without
-exceeding the delay target. Connection failures cause an immediate step down.
+exceeding the delay target, and a failed probe or a step down waits four
+seconds before the next probe. Connection failures cause an immediate step down.
 Window changes and reasons are recorded in client CSV events. These settings
 are initial heuristics rather than a physical bandwidth estimate.
 

@@ -4,6 +4,7 @@ Check adaptive client-window decisions with deterministic receipt samples.
 
 import pytest
 
+from tagurit.client import adaptive_window
 from tagurit.client.adaptive_window import AdaptiveWindowController
 from tagurit.client.rolling_metrics import RollingSnapshot
 
@@ -22,8 +23,10 @@ def sample(delay_ms: float, fps: float, receipts: int = 20) -> RollingSnapshot:
     return RollingSnapshot(10.0, receipts, delay_ms, fps)
 
 
-def test_probe_reverts_when_delay_rises_then_recovers_after_cooldown():
+def test_probe_reverts_when_delay_rises_then_recovers_after_cooldown(monkeypatch):
     """Bad probes back off; recovered throughput can justify a later probe."""
+    # The times below are laid out for a thirty-second wait, whatever the default is.
+    monkeypatch.setattr(adaptive_window, "PROBE_COOLDOWN_SECONDS", 30.0)
     controller = AdaptiveWindowController(started_at=0.0, measurement_seconds=10.0)
     assert controller.window_size == 4
 
@@ -56,8 +59,9 @@ def test_controller_waits_for_receipts_and_demand():
     assert controller.window_size == 4
 
 
-def test_connection_failure_shrinks_and_delays_another_probe():
+def test_connection_failure_shrinks_and_delays_another_probe(monkeypatch):
     """A receipt timeout immediately reduces pressure before replay begins."""
+    monkeypatch.setattr(adaptive_window, "PROBE_COOLDOWN_SECONDS", 30.0)
     controller = AdaptiveWindowController(started_at=0.0, measurement_seconds=10.0)
     failure = controller.connection_failed(3.0)
     assert failure.window_size == 2

@@ -43,7 +43,7 @@ async def run_client(
     send_interval: float | None = None,
     endpoint: str | None = None,
     event_log: EventLog | None = None,
-    metrics_window_seconds: float = 10.0,
+    metrics_window_seconds: float = 5.0,
     metrics_report_interval_seconds: float = 2.0,
     bank_order: BankOrder | None = None,
     rescorers: AsyncIterable[Rescorer] | None = None,
