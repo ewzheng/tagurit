@@ -25,6 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 CHUNK = 2048  # bytes forwarded at a time; small, so a rate cap is smooth
+SLACK = 0.05  # seconds a capped line may run behind its schedule and still catch up
 HELD_LIMIT = 65536  # most bytes read from a caller whose connection is held by an outage
 # Bytes the relay lets a sender park with it. Kept small: whatever is parked when a sender
 # abandons a connection still crosses the link afterwards, ahead of the reconnection.
@@ -248,7 +249,10 @@ class LinkRelay:
         Deliver bytes once the link is up and the rate cap has let them through.
 
         Under a cap the bytes arrive when their last bit would have: each
-        direction is one serial line shared by every connection.
+        direction is one serial line shared by every connection. The line
+        keeps to a schedule, not to a pause after every chunk, so the time
+        the relay itself takes does not come off the rate; a line that sat
+        idle may send at most ``SLACK`` seconds' worth at once.
 
         Parameters:
             - data (bytes): what to deliver
@@ -263,9 +267,10 @@ class LinkRelay:
             if rate is None:
                 break
             now = self._clock()
-            done = max(now, self._free_at[direction]) + len(data) * 8 / (rate * 1000)
+            free = max(now - SLACK, self._free_at[direction])
+            done = free + len(data) * 8 / (rate * 1000)
             self._free_at[direction] = done
-            await asyncio.sleep(done - now)
+            await asyncio.sleep(max(0.0, done - now))
             if self._up.is_set():
                 break
             self._free_at[direction] = 0.0  # the link dropped mid-send; send these bytes again

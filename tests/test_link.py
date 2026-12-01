@@ -138,8 +138,9 @@ def test_a_rate_cap_paces_delivery() -> None:
         await writer.drain()
         assert await asyncio.wait_for(reader.readexactly(len(payload)), 3) == payload
         elapsed = time.monotonic() - started
-        # 0.2 s up and 0.2 s back, overlapping as the echo streams; well clear of instant.
-        assert 0.2 <= elapsed < 1.5
+        # 0.2 s up and 0.2 s back, overlapping as the echo streams, less the 0.05 s an idle
+        # line may send at once; well clear of instant.
+        assert 0.14 <= elapsed < 1.5
         writer.close()
         await relay.close()
         await echo.close()
