@@ -203,3 +203,35 @@ def test_a_receipt_for_a_later_frame_does_not_excuse_one_it_overtook(
 
     lost = asyncio.run(scenario())
     assert isinstance(lost, TimeoutError) and "frame 1" in str(lost)
+
+
+def test_frames_held_over_from_a_lost_connection_go_again_highest_priority_first() -> None:
+    import cv2
+    import numpy as np
+
+    from tagurit.protocol import ImageFrame
+    from tagurit.shared.image_protocol import decode_image
+
+    _, image = cv2.imencode(".jpg", np.zeros((16, 16, 3), dtype=np.uint8))
+    scheduler = FrameScheduler(window_size=4)
+    transport = GabrielTransport(
+        scheduler, str(uuid.uuid4()), lambda *_: None, codec="jpeg", send_interval=0
+    )
+    transport._active_attempt = 1
+    transport._ready = True
+    transport._update_scheduler_connection()
+    for frame_id, priority in ((1, 0.2), (2, 0.9), (3, 0.5), (4, 0.9)):
+        scheduler.add_frame(ImageFrame(frame_id, float(frame_id), image.tobytes(), priority))
+
+    async def scenario() -> tuple[list[int], list[int]]:
+        first = [decode_image((await transport._produce(1)).byte_payload).frame_id for _ in "1234"]
+        # The connection is lost: every frame is held, and a new attempt begins.
+        for pending in transport._pending.values():
+            pending.submitted_at, pending.attempt = None, None
+        transport._active_attempt = 2
+        again = [decode_image((await transport._produce(2)).byte_payload).frame_id for _ in "1234"]
+        return first, again
+
+    first, again = asyncio.run(scenario())
+    assert first == [1, 2, 3, 4]  # no threshold here, so the live queue went out in order
+    assert again == [2, 4, 3, 1]  # the two best first, in their original order, then the rest

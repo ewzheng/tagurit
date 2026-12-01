@@ -582,6 +582,9 @@
     text($("scout-state"), s.scout.state);
     text($("scout-state-for"), `for ${clock(s.elapsed_s - s.scout.since_s)}`);
     const liveHead = s.live_head || [];
+    // Outlined by the priority a frame has now, which is what the queues order by: after a
+    // query change that differs from whether it was flagged when it was tagged.
+    const flaggedNow = (f) => f.priority >= s.threshold;
     text($("q-live"), s.queues.live);
     // What each queue is for, since the bank holds every frame and not only flagged ones.
     text(
@@ -608,7 +611,7 @@
       $("live-strip"),
       run,
       liveHead,
-      (f) => f.detection,
+      flaggedNow,
       (f) => [clock(f.t_s), f.priority.toFixed(2), false],
       sendingTag
     );
@@ -624,7 +627,7 @@
       $("bank-strip"),
       run,
       s.bank_head,
-      (f) => f.detection,
+      flaggedNow,
       (f) => [clock(f.t_s), f.priority.toFixed(2), false],
       sendingTag
     );

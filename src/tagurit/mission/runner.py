@@ -1055,7 +1055,15 @@ def _head(flight: Flight, queue: str, waiting: Sequence[int]) -> list[dict[str, 
         for number, lane in flight.lanes.items()
         if lane == "inflight" and number in frames and frames[number].sent_from == queue
     ]
-    picked.sort(key=lambda number: (flight.sent_at.get(number, math.inf), number))
+    # Those being sent, in the order they went out; then those held to go again, which the
+    # client resends highest priority first.
+    picked.sort(
+        key=lambda number: (
+            flight.sent_at.get(number, math.inf),
+            -frames[number].priority,
+            number,
+        )
+    )
     held = [
         {**_lean(frames[number]), "in_flight": True, "sending": number in flight.sent_at}
         for number in picked

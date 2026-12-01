@@ -217,8 +217,14 @@ class GabrielTransport:
                 raise ReceiptValidationError("Receipt validation failed") from self._receipt_error
             pacing_ready = time.monotonic() - self._last_submit >= self._send_interval
             if self._link_allowed and pacing_ready:
-                # Replay retained entries in reservation order before selecting new work.
-                pending = next((p for p in self._pending.values() if p.attempt != attempt), None)
+                # Replay retained entries before selecting new work, the highest score first:
+                # a frame held over from a lost connection must not wait behind lesser ones.
+                # Equal scores keep reservation order.
+                pending = max(
+                    (p for p in self._pending.values() if p.attempt != attempt),
+                    key=lambda p: p.frame.priority,
+                    default=None,
+                )
                 if (
                     pending is not None
                     and sum(p.attempt == attempt for p in self._pending.values())
