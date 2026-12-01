@@ -1292,6 +1292,11 @@ body:not([data-view="live"]) .targets {
   gap: 0.35rem;
 }
 
+/* "no cap" heads the list on a row of its own; the caps follow in pairs, fastest first */
+.rates button:first-child {
+  grid-column: 1 / -1;
+}
+
 .rates button {
   font-size: 0.85rem;
   font-weight: 400;

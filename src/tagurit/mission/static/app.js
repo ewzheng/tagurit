@@ -1309,7 +1309,7 @@
 
     $("btn-cut").onclick = () => post("/api/link", { mode: "down" });
     $("btn-restore").onclick = () => post("/api/link", { mode: "up" });
-    for (const kbps of [null, 1000, 500]) {
+    for (const kbps of [null, 5000, 2500, 1000, 500]) {
       const button = element("button", null, kbps === null ? "no cap" : rate(kbps));
       button.type = "button";
       button.dataset.kbps = kbps === null ? "" : String(kbps);
