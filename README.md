@@ -79,10 +79,16 @@ before a long session.
 
 **2. Start the scout side**
 
+Run one of these two commands, depending on the machine. On the Jetson:
+
+```sh
+cd ~/tagurit && HF_HUB_OFFLINE=1 .venv/bin/python -m tagurit.mission.server --cloudlet-host cloudlet029.elijah.cs.cmu.edu
+```
+
+On a laptop standing in for the scout:
+
 ```sh
 uv run python -m tagurit.mission.server --cloudlet-host cloudlet029.elijah.cs.cmu.edu
-# on the Jetson
-HF_HUB_OFFLINE=1 .venv/bin/python -m tagurit.mission.server --cloudlet-host cloudlet029.elijah.cs.cmu.edu
 ```
 
 Wait for the line `Ready`: the taggers are loaded first, which can take a
