@@ -582,6 +582,7 @@
       this.maliciousTrigger = false;
       kbps = null;
     }
+    if (profile !== "manual" && this.cap && up && (kbps === null || this.cap < kbps)) kbps = this.cap;
     if (up !== this.link.up || kbps !== this.link.kbps) {
       this.link = { up, kbps, since_s: t };
     }
@@ -597,7 +598,13 @@
   };
 
   Sim.prototype.setLink = function (mode, kbps) {
-    if (this.config.profile !== "manual" || this.phase === "ended") return false;
+    if (this.phase === "ended") return false;
+    if (this.config.profile !== "manual") {
+      // Other profiles drive the link themselves and take only a cap set by hand.
+      if (mode !== "rate") return false;
+      this.cap = kbps || null;
+      return true;
+    }
     const before = this.link.up;
     if (mode === "down") this.link = { up: false, kbps: null, since_s: this.t };
     else if (mode === "up") this.link = { up: true, kbps: this.link.kbps, since_s: this.t };
@@ -1015,7 +1022,11 @@
       duration_s: this.mission.duration_s,
       threshold: THRESHOLD,
       error: null,
-      link: { ...this.link, manual: this.config.profile === "manual" },
+      link: {
+        ...this.link,
+        manual: this.config.profile === "manual",
+        cap_kbps: this.config.profile === "manual" ? this.link.kbps : this.cap || null,
+      },
       scout: { ...this.belief },
       query: {
         active: this.query.active,

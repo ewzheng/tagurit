@@ -537,6 +537,44 @@ def test_the_link_stays_open_once_the_run_is_over(tmp_path: Path) -> None:
     assert up is True and before == after
 
 
+@pytest.mark.parametrize(
+    ("profile", "cap", "expected"),
+    [
+        ("steady", 2500.0, 2500.0),  # the cap applies while the profile has the link up
+        ("low", 5000.0, 1000.0),  # the profile's own cap is the tighter one
+        ("low", 500.0, 500.0),
+    ],
+)
+def test_any_profile_takes_a_rate_cap_set_by_hand_but_only_manual_is_cut_by_hand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str, cap: float, expected: float
+) -> None:
+    from tagurit.mission import runner as runner_module
+
+    async def idles(images, tagger, report, **options):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(runner_module.orchestrator, "run", idles)
+
+    async def scenario() -> tuple[float | None, float | None, float | None, str]:
+        runner = make_runner(tmp_path, hardware=False)
+        await runner.start()
+        try:
+            await runner.fly("field", profile, 0, ["a person"], True)
+            runner.set_link("rate", cap)
+            capped = runner.link.state.rate_kbps
+            chosen = runner.state()["link"]["cap_kbps"]
+            with pytest.raises(ValueError, match="cuts and restores the link itself"):
+                runner.set_link("down")
+            runner.set_link("rate", None)
+            return capped, chosen, runner.link.state.rate_kbps, runner.state()["link"]["manual"]
+        finally:
+            await runner.close()
+
+    capped, chosen, cleared, manual = asyncio.run(scenario())
+    assert (capped, chosen, manual) == (expected, cap, False)
+    assert cleared == (1000.0 if profile == "low" else None)
+
+
 def test_a_bank_cap_reaches_the_client_and_evictions_are_recorded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

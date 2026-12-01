@@ -232,6 +232,7 @@ class Flight:
         self.over_at: float | None = (
             None  # mission time the run was ended; later events are ignored
         )
+        self.cap_kbps: float | None = None  # a cap set by hand over a profile that is not manual
         self.pending: QueryRecord | None = None
         self.rates: deque[tuple[float, int]] = deque()
         self.next_point = 0.0
@@ -602,7 +603,11 @@ class MissionRunner:
         """
         Cut, restore or cap the link by hand.
 
-        Anything but a run in the air under the manual profile RAISES ValueError.
+        The manual profile takes all three. Any other profile cuts and
+        restores the link itself and takes only "rate": the cap holds while
+        that profile has the link up, unless its own cap is tighter. No run
+        in the air, or "up" or "down" outside the manual profile, RAISES
+        ValueError.
 
         Parameters:
             - mode (str): "up", "down" or "rate"
@@ -611,13 +616,14 @@ class MissionRunner:
         Return: void
         """
         flight = self._flight
-        if (
-            flight is None
-            or flight.phase == "ended"
-            or not isinstance(flight.plan, profiles.Manual)
-        ):
-            raise ValueError("the link is only set by hand during a mission on the manual profile")
-        flight.plan.set(mode, kbps)
+        if flight is None or flight.phase == "ended":
+            raise ValueError("the link is only set by hand during a mission")
+        if isinstance(flight.plan, profiles.Manual):
+            flight.plan.set(mode, kbps)
+        elif mode == "rate":
+            flight.cap_kbps = None if kbps is None else float(kbps)
+        else:
+            raise ValueError("this profile cuts and restores the link itself; only cap its rate")
         self._apply_link(flight, self._clock(flight))
 
     def request_query(self, phrases: Sequence[str]) -> None:
@@ -733,6 +739,9 @@ class MissionRunner:
         if flight.over_at is not None:
             return  # the run is over and the link was opened so the client can close at once
         state = flight.plan.state_at(now)
+        cap = flight.cap_kbps
+        if cap is not None and state.up and (state.rate_kbps is None or cap < state.rate_kbps):
+            state = LinkState(True, cap)  # the operator's cap, where it is the tighter one
         if state != self.link.state or not flight.run.link:
             self.link.set_state(state)
             flight.link_since = now
@@ -898,7 +907,13 @@ class MissionRunner:
                 "duration_s": 0,
                 "threshold": 0,
                 "error": None,
-                "link": {"up": link.up, "kbps": link.rate_kbps, "since_s": 0, "manual": False},
+                "link": {
+                    "up": link.up,
+                    "kbps": link.rate_kbps,
+                    "since_s": 0,
+                    "manual": False,
+                    "cap_kbps": None,
+                },
                 "scout": {"state": "STARTING", "since_s": 0},
                 "query": {"active": [], "classes": [], "pending": None, "history": []},
                 "frame": None,
@@ -963,6 +978,10 @@ class MissionRunner:
                 "kbps": link.rate_kbps,
                 "since_s": flight.link_since,
                 "manual": isinstance(flight.plan, profiles.Manual),
+                # The cap the operator chose, which a profile's own state can undercut.
+                "cap_kbps": flight.plan.state.rate_kbps
+                if isinstance(flight.plan, profiles.Manual)
+                else flight.cap_kbps,
             },
             "scout": {"state": flight.scout[0], "since_s": round(flight.scout[1], 2)},
             "query": {

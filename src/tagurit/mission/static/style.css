@@ -1280,6 +1280,12 @@ body:not([data-view="live"]) .targets {
   display: grid;
 }
 
+/* a profile that drives the link itself: no cutting by hand, only the caps */
+.manual.auto #btn-cut,
+.manual.auto #btn-restore {
+  display: none;
+}
+
 .manual button {
   padding: 0.5rem 0.2rem;
   white-space: nowrap;

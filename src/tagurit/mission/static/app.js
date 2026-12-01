@@ -677,12 +677,15 @@
     }
     $("link-window").classList.toggle("on", !!s.config.adaptive_window);
     text($("q-window"), s.queues.window);
-    $("manual").classList.toggle("on", !!s.link.manual);
+    // Every profile can be capped by hand; only the manual one is cut and restored by hand.
+    $("manual").classList.toggle("on", s.phase === "running");
+    $("manual").classList.toggle("auto", !s.link.manual);
     $("btn-cut").disabled = !s.link.up;
     $("btn-restore").disabled = s.link.up;
     for (const button of $("rates").children) {
       const value = button.dataset.kbps === "" ? null : Number(button.dataset.kbps);
-      button.setAttribute("aria-pressed", String(value === s.link.kbps));
+      const chosen = "cap_kbps" in s.link ? s.link.cap_kbps : s.link.kbps;
+      button.setAttribute("aria-pressed", String(value === (chosen ?? null)));
     }
 
     // ---- cloudlet: what the operator has

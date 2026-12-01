@@ -281,7 +281,8 @@ async def link(request: web.Request) -> web.Response:
     """
     Cut, restore or cap the link by hand, as the body's ``mode`` and ``kbps`` say.
 
-    Anything but a run in flight on the manual profile is answered with a refusal.
+    Without a run in flight, or for cutting and restoring outside the manual profile, the
+    answer is a refusal; a rate cap is taken under every profile.
 
     Parameters:
         - request (web.Request): the request
